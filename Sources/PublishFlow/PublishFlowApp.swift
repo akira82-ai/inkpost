@@ -7,7 +7,7 @@ struct PublishFlowApp: App {
     @State private var presentation = TaskPresentation()
     @State private var updates = UpdateController()
     var body: some Scene {
-        Window("墨驿", id: "main") {
+        Window(ComposerStyle.title, id: "main") {
             CompactView(model: controller.state, controller: controller, presentation: presentation, updates: updates)
                 .background(MenuBarInstallation(lifecycle: lifecycle, controller: controller, presentation: presentation, updates: updates))
                 .modifier(UpdatePresentation(controller: updates))

@@ -90,6 +90,7 @@ private struct DraftTool: View {
                     .allowsHitTesting(false).accessibilityHidden(true)
             }
         }
+        .zIndex(hovering || focused ? 1 : 0)
         .onHover { hovering = $0 }
     }
 }
@@ -655,7 +656,7 @@ struct DispatchStatus: View {
     private var message: String {
         switch model.overallPhase {
         case .pending:
-            return "填好后由你确认发布。"
+            return ""
         case .preparing:
             let index = model.currentPlatform.flatMap { model.taskPlatforms.firstIndex(of: $0) }.map { $0 + 1 } ?? 0
             return "正在填写 \(index)/\(model.taskPlatforms.count) 个渠道，可以先忙别的，完成后我会提醒你"

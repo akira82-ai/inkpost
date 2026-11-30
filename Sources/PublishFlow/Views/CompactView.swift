@@ -3,6 +3,7 @@ import AppKit
 import PublishKit
 
 enum ComposerStyle {
+    static let title = "InkPost 墨驿"
     static let width: CGFloat = 465
     static let line = Color(nsColor: NSColor(name: nil) { appearance in
         appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
@@ -10,11 +11,7 @@ enum ComposerStyle {
             : NSColor(srgbRed: 219/255, green: 221/255, blue: 228/255, alpha: 1)
     })
     static let field = Color(nsColor: .textBackgroundColor)
-    static let shell = Color(nsColor: NSColor(name: nil) { appearance in
-        appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            ? .windowBackgroundColor
-            : NSColor(srgbRed: 239/255, green: 239/255, blue: 240/255, alpha: 1)
-    })
+    static let shell = Color(nsColor: .windowBackgroundColor)
 }
 
 struct ComposerLine: View {
@@ -75,20 +72,20 @@ struct CompactView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 8) {
-                Text("发布稿件").font(.system(size: 13, weight: .semibold)).fixedSize()
-                Spacer(minLength: 0)
-                DispatchStatus(model: model)
-                if let updates, let label = updateReminderTitle(updates.state) {
-                    Button(label, action: updates.show)
-                        .font(.system(size: 10))
-                        .help("查看墨驿软件更新")
-                }
-                Button { pickingChannels = false; mainWindow?.performClose(nil) } label: {
-                    Image(systemName: "xmark").font(.system(size: 10))
-                        .frame(width: 24, height: 26).contentShape(Rectangle())
-                }.buttonStyle(.borderless).accessibilityLabel("收起发布窗口")
-            }.padding(.horizontal, 13).padding(.vertical, 9)
+            let updateLabel = updates.flatMap { updateReminderTitle($0.state) }
+            if model.overallPhase != .pending || updateLabel != nil {
+                HStack(spacing: 8) {
+                    Spacer(minLength: 0)
+                    if model.overallPhase != .pending {
+                        DispatchStatus(model: model)
+                    }
+                    if let updates, let updateLabel {
+                        Button(updateLabel, action: updates.show)
+                            .font(.system(size: 10))
+                            .help("查看墨驿软件更新")
+                    }
+                }.padding(.horizontal, 13).padding(.vertical, 9)
+            }
             VStack(spacing: 0) {
                 ChannelGrid(model: model, controller: controller, picking: $pickingChannels)
                 ComposerLine()
@@ -110,8 +107,6 @@ struct CompactView: View {
         .frame(width: min(ComposerStyle.width, (mainWindow?.screen?.visibleFrame.width ?? NSScreen.main?.visibleFrame.width ?? 1440) - 24))
         .fixedSize(horizontal: false, vertical: true)
         .background(ComposerStyle.shell)
-        .clipShape(RoundedRectangle(cornerRadius: 23))
-        .overlay(RoundedRectangle(cornerRadius: 23).strokeBorder(ComposerStyle.line).allowsHitTesting(false))
         .overlayPreferenceValue(ChannelPickerAnchor.self) { anchor in
             if pickingChannels, let anchor {
                 GeometryReader { geometry in
@@ -126,7 +121,6 @@ struct CompactView: View {
                 }
             }
         }
-        .ignoresSafeArea(.container, edges: .top)
         .background(WindowReader { mainWindow = $0 })
         .modifier(NoticeOverlay(model: model))
         .onChange(of: model.overallPhase) { _, phase in

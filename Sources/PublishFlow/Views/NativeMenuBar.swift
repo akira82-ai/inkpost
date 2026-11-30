@@ -44,17 +44,19 @@ final class NativeMenuBar: NSObject, NSWindowDelegate, NSMenuDelegate {
         configureContextMenu()
         button.imagePosition = .imageLeading
         button.font = .menuBarFont(ofSize: 0)
-        mainWindow.title = "墨驿"
-        mainWindow.styleMask = [.titled, .closable, .fullSizeContentView]
-        mainWindow.titleVisibility = .hidden
+        mainWindow.title = ComposerStyle.title
+        mainWindow.styleMask = [.titled, .closable, .miniaturizable]
+        mainWindow.titleVisibility = .visible
         mainWindow.titlebarAppearsTransparent = true
         mainWindow.titlebarSeparatorStyle = .none
-        mainWindow.backgroundColor = .clear
-        mainWindow.isOpaque = false
+        mainWindow.backgroundColor = .windowBackgroundColor
         mainWindow.isMovableByWindowBackground = true
-        mainWindow.standardWindowButton(.closeButton)?.isHidden = true
-        mainWindow.standardWindowButton(.miniaturizeButton)?.isHidden = true
-        mainWindow.standardWindowButton(.zoomButton)?.isHidden = true
+        mainWindow.standardWindowButton(.closeButton)?.isHidden = false
+        mainWindow.standardWindowButton(.miniaturizeButton)?.isHidden = false
+        mainWindow.standardWindowButton(.miniaturizeButton)?.target = self
+        mainWindow.standardWindowButton(.miniaturizeButton)?.action = #selector(minimizeToBackground)
+        mainWindow.standardWindowButton(.zoomButton)?.isHidden = false
+        mainWindow.standardWindowButton(.zoomButton)?.isEnabled = false
         // Move the one window to the active Space on invocation; never join all Spaces.
         // Auxiliary fullscreen presentation permits invocation over another app's fullscreen Space.
         mainWindow.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary, .fullScreenDisallowsTiling]
@@ -232,7 +234,7 @@ final class NativeMenuBar: NSObject, NSWindowDelegate, NSMenuDelegate {
         mainWindow.contentView?.layoutSubtreeIfNeeded()
         let fitting = mainWindow.contentView?.fittingSize ?? NSSize(width: ComposerStyle.width, height: 540)
         let width = min(ComposerStyle.width, visible.width - 24)
-        let height = min(max(1, fitting.height), visible.height - 16)
+        let height = min(mainWindow.frameRect(forContentRect: NSRect(origin: .zero, size: fitting)).height, visible.height - 16)
         let iconX = anchor?.midX ?? visible.midX
         // Align the composer with the status icon while keeping it on screen.
         let preferredX = iconX > visible.midX ? iconX - width + 54 : iconX - 54
@@ -304,6 +306,8 @@ final class NativeMenuBar: NSObject, NSWindowDelegate, NSMenuDelegate {
         NSApp.orderFrontStandardAboutPanel(options: [.applicationName: "墨驿"])
     }
     @objc private func quit() { NSApp.terminate(nil) }
+
+    @objc private func minimizeToBackground() { hideMainWindow() }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         hideMainWindow()

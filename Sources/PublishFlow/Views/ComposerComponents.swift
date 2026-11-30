@@ -49,6 +49,25 @@ private struct ComposerActionColor: ViewModifier {
     }
 }
 
+private struct DraftToolHint {
+    let title: String
+    let button: Anchor<CGRect>
+    let alignLeading: Bool
+    let hovering: Bool
+}
+
+private struct DraftToolbarAnchors: PreferenceKey {
+    var line: Anchor<CGRect>?
+    var hints: [DraftToolHint] = []
+
+    static var defaultValue: Self { Self() }
+    static func reduce(value: inout Self, nextValue: () -> Self) {
+        let next = nextValue()
+        value.line = next.line ?? value.line
+        value.hints.append(contentsOf: next.hints)
+    }
+}
+
 private struct DraftTool: View {
     let title: String
     let symbol: String
@@ -81,17 +100,10 @@ private struct DraftTool: View {
         .focused($focused)
         .disabled(busy)
         .accessibilityLabel(title)
-        .overlay(alignment: alignHintLeading ? .topLeading : .top) {
-            if hovering || focused {
-                Text(title).font(.system(size: 11)).fixedSize()
-                    .padding(.horizontal, 7).padding(.vertical, 4)
-                    .foregroundStyle(.white)
-                    .background(Color(hex: 0x27282C), in: RoundedRectangle(cornerRadius: 5))
-                    .alignmentGuide(.top) { $0[.bottom] + 9 }
-                    .allowsHitTesting(false).accessibilityHidden(true)
-            }
+        .anchorPreference(key: DraftToolbarAnchors.self, value: .bounds) { button in
+            guard hovering || focused else { return DraftToolbarAnchors() }
+            return DraftToolbarAnchors(hints: [DraftToolHint(title: title, button: button, alignLeading: alignHintLeading, hovering: hovering)])
         }
-        .zIndex(hovering || focused ? 1 : 0)
         .onHover { hovering = $0 }
     }
 }
@@ -144,8 +156,9 @@ struct ComposerFields: View {
                     .foregroundStyle(.secondary)
             }.padding(.horizontal, 14).padding(.top, 4).padding(.bottom, 12)
             ComposerLine()
+                .anchorPreference(key: DraftToolbarAnchors.self, value: .bounds) { DraftToolbarAnchors(line: $0) }
             HStack(spacing: 6) {
-                tools.zIndex(1)
+                tools
                 Spacer(minLength: 0)
                 if model.overallPhase == .needLogin {
                     Button("跳过", action: controller.skipWaitingLogins)
@@ -154,8 +167,26 @@ struct ComposerFields: View {
                     Button("停止", action: controller.cancel)
                 }
                 DispatchAction(model: model, controller: controller)
-            }.padding(.horizontal, 11).padding(.vertical, 8).zIndex(1)
+            }.padding(.horizontal, 11).padding(.vertical, 8)
         }
+            .overlayPreferenceValue(DraftToolbarAnchors.self) { anchors in
+                if let line = anchors.line,
+                   let hint = anchors.hints.first(where: \.hovering) ?? anchors.hints.first {
+                    GeometryReader { geometry in
+                        let button = geometry[hint.button]
+                        Color.clear.frame(width: 0, height: 0)
+                            .overlay(alignment: hint.alignLeading ? .bottomLeading : .bottom) {
+                                Text(hint.title).font(.system(size: 11)).fixedSize()
+                                    .padding(.horizontal, 7).padding(.vertical, 4)
+                                    .foregroundStyle(.white)
+                                    .background(Color(hex: 0x27282C), in: RoundedRectangle(cornerRadius: 5))
+                            }
+                            .offset(x: hint.alignLeading ? button.minX : button.midX,
+                                    y: geometry[line].minY)
+                    }
+                    .allowsHitTesting(false).accessibilityHidden(true)
+                }
+            }
             .onChange(of: model.markdown) { _, body in topics.contentChanged(to: body); titles.cancel(); layout.cancel(); proofreading.draftChanged(model) }
             .onChange(of: model.title) { topics.cancel(); titles.cancel(); proofreading.draftChanged(model) }
             .onChange(of: model.selectedPlatforms) { topics.cancel(); titles.cancel() }

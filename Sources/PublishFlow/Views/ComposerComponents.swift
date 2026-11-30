@@ -533,7 +533,6 @@ struct ChannelBadge: View {
 struct ChannelGrid: View {
     let model: DispatchModel
     let controller: DispatchController
-    @State private var hoveredChannel: String?
     @Binding var picking: Bool
     @FocusState private var pickerFocused: Bool
     private var channels: [ChannelPresentation] { ChannelPresentation.all.filter(\.available) }
@@ -558,7 +557,6 @@ struct ChannelGrid: View {
                             } else if let platform = channel.platform, controller.canRetry(platform) {
                                 Button { controller.retry(platform) } label: { label(channel) }
                                     .disabled(model.overallPhase == .preparing || model.isHandingOff || model.isSettling)
-                                    .help("重试\(channel.name)：关闭旧页面，使用上次稿件重新填写")
                                     .accessibilityLabel("重试\(channel.name)")
                             } else if let status = status(for: channel), status.canOpen, let platform = channel.platform {
                                 Button { controller.openChannel(platform) } label: { label(channel) }
@@ -574,7 +572,6 @@ struct ChannelGrid: View {
                         .background(ComposerStyle.field, in: Capsule())
                         .overlay(Capsule().strokeBorder(ComposerStyle.line))
                         .fixedSize()
-                        .onHover { hoveredChannel = $0 ? channel.id : nil }
                     }
                 }.padding(.top, 3).frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
                 if editing {
@@ -623,8 +620,8 @@ struct ChannelGrid: View {
         if status == .filling {
             ProgressView().controlSize(.mini)
         } else {
-            let retryHovered = hoveredChannel == channel.id && channel.platform.map { controller.canRetry($0) } == true
-            Image(systemName: retryHovered ? "arrow.clockwise" : status == .ready ? "checkmark.circle" : "exclamationmark.circle")
+            let canRetry = channel.platform.map { controller.canRetry($0) } == true
+            Image(systemName: canRetry ? "arrow.clockwise" : status == .ready ? "checkmark.circle" : "exclamationmark.circle")
                 .font(.system(size: 12, weight: .regular))
                 .foregroundStyle(Color(hex: status == .ready ? 0x567749 : 0xA16C42))
         }

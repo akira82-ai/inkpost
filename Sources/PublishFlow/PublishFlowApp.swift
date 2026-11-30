@@ -8,7 +8,7 @@ struct PublishFlowApp: App {
     @State private var updates = UpdateController()
     var body: some Scene {
         Window("墨驿", id: "main") {
-            CompactView(model: controller.state, controller: controller, presentation: presentation)
+            CompactView(model: controller.state, controller: controller, presentation: presentation, updates: updates)
                 .background(MenuBarInstallation(lifecycle: lifecycle, controller: controller, presentation: presentation, updates: updates))
                 .modifier(UpdatePresentation(controller: updates))
                 .onAppear {
@@ -17,7 +17,7 @@ struct PublishFlowApp: App {
                     lifecycle.configureUpdates(updates)
                 }
         }
-        .defaultSize(width: 420, height: 520)
+        .defaultSize(width: ComposerStyle.width, height: 520)
         .windowResizability(.contentSize)
         .commands {
             CommandGroup(after: .appInfo) {

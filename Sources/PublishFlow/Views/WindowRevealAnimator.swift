@@ -12,13 +12,11 @@ final class WindowRevealAnimator {
     private let logger = Logger(subsystem: "com.publishflow.app", category: "window-reveal")
     private var startedAt: TimeInterval?
     private var refreshing = false
-    private var anchorX: CGFloat?
     private(set) var isRunning = false
 
-    func prepare(_ window: NSWindow, anchorX: CGFloat? = nil) {
+    func prepare(_ window: NSWindow) {
         finish()
         self.window = window
-        self.anchorX = anchorX
         guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
               let frameView = window.contentView?.superview else { return }
         frameView.layoutSubtreeIfNeeded()
@@ -29,10 +27,7 @@ final class WindowRevealAnimator {
         frameView.cacheDisplay(in: frameView.bounds, to: bitmap)
         let image = NSImage(size: frameView.bounds.size)
         image.addRepresentation(bitmap)
-        let drawing = WindowRevealView(frame: NSRect(origin: .zero, size: window.frame.size),
-                                       image: image,
-                                       titleHeight: window.frame.height - window.contentLayoutRect.height,
-                                       anchorX: self.anchorX.map { $0 - window.frame.minX })
+        let drawing = WindowRevealView(frame: NSRect(origin: .zero, size: window.frame.size), image: image)
         let surface = NSWindow(contentRect: window.frame, styleMask: .borderless,
                                backing: .buffered, defer: false)
         surface.isReleasedWhenClosed = false
@@ -77,7 +72,7 @@ final class WindowRevealAnimator {
             MainActor.assumeIsolated {
                 guard let self, let window = self.window else { self?.finish(); return }
                 let elapsed = ProcessInfo.processInfo.systemUptime - started
-                guard window.isVisible, elapsed < 0.42,
+                guard window.isVisible, elapsed < WindowRevealView.duration,
                       !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
                     self.finish(reason: window.isVisible ? "completed-or-reduced-motion" : "hidden")
                     return
@@ -106,9 +101,7 @@ final class WindowRevealAnimator {
         frameView.cacheDisplay(in: frameView.bounds, to: bitmap)
         let image = NSImage(size: frameView.bounds.size)
         image.addRepresentation(bitmap)
-        let drawing = WindowRevealView(frame: NSRect(origin: .zero, size: window.frame.size), image: image,
-                                       titleHeight: window.frame.height - window.contentLayoutRect.height,
-                                       anchorX: self.anchorX.map { $0 - window.frame.minX })
+        let drawing = WindowRevealView(frame: NSRect(origin: .zero, size: window.frame.size), image: image)
         drawing.elapsed = startedAt.map { ProcessInfo.processInfo.systemUptime - $0 } ?? 0
         surface.setFrame(window.frame, display: true)
         surface.contentView = drawing

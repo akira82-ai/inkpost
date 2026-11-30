@@ -49,27 +49,48 @@ private struct ComposerActionColor: ViewModifier {
     }
 }
 
-private struct GenerateTextButton: View {
+private struct DraftTool: View {
     let title: String
-    let isGenerating: Bool
+    let symbol: String
+    var busy = false
     let action: () -> Void
+    @State private var hovering = false
+    @FocusState private var focused: Bool
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 5) {
-                Text(isGenerating ? (title == "文字检查" ? "检查中" : "生成中") : title)
-                if isGenerating {
-                    ProgressView().controlSize(.mini).scaleEffect(0.8)
+            Group {
+                if busy { ProgressView().controlSize(.mini) }
+                else if symbol == "title" {
+                    Text(verbatim: "T").font(.system(size: 15))
+                } else if symbol == "proofreading" {
+                    ZStack(alignment: .bottomTrailing) {
+                        Text(verbatim: "A").font(.system(size: 11))
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                        Image(systemName: "checkmark").font(.system(size: 8, weight: .semibold))
+                    }.frame(width: 15, height: 15)
+                } else {
+                    Image(systemName: symbol).font(.system(size: 15))
                 }
             }
-            .frame(minHeight: 26)
-            .modifier(ComposerActionColor())
+            .frame(width: 25, height: 26)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .font(InkStyle.font(10))
-        .accessibilityLabel(isGenerating ? "正在" + title : title)
-        .disabled(isGenerating)
+        .buttonStyle(.borderless)
+        .focused($focused)
+        .disabled(busy)
+        .accessibilityLabel(title)
+        .overlay(alignment: .top) {
+            if hovering || focused {
+                Text(title).font(.system(size: 11)).fixedSize()
+                    .padding(.horizontal, 7).padding(.vertical, 4)
+                    .foregroundStyle(.white)
+                    .background(Color(hex: 0x27282C), in: RoundedRectangle(cornerRadius: 5))
+                    .alignmentGuide(.top) { $0[.bottom] + 4 }
+                    .allowsHitTesting(false).accessibilityHidden(true)
+            }
+        }
+        .onHover { hovering = $0 }
     }
 }
 
@@ -78,92 +99,98 @@ struct ComposerFields: View {
     var bodyFocusRequest: UUID?
     let onImages: (Data) -> Void
     let onFiles: ([String]) -> Void
+    let controller: DispatchController
     @State private var topics = TopicController()
     @State private var titles = TitleController()
     @State private var layout = LayoutController()
     @State private var proofreading = ProofreadingController()
     @State private var expandedSuggestions = false
     @State private var bodySelection: EditorSelection?
+    @State private var confirmClear = false
     @FocusState private var titleFocused: Bool
     private var editable: Bool { model.overallPhase == .pending }
     private var hasBody: Bool { !model.markdown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 0) {
-                ZStack(alignment: .leading) {
-                    TextField("", text: $model.title)
-                        .font(InkStyle.font(14, weight: .semibold)).textFieldStyle(.plain)
-                        .focused($titleFocused).disabled(!editable)
-                        .accessibilityLabel("标题，选填")
-                    if model.title.isEmpty {
-                        Text("标题（选填）")
-                            .font(InkStyle.font(14))
-                            .foregroundStyle(InkStyle.placeholder)
-                            .allowsHitTesting(false).accessibilityHidden(true)
-                    }
-                }
-                QuietIcon(symbol: "xmark", label: "清空标题") { model.title = ""; titleFocused = true }
-                    .opacity(model.title.isEmpty ? 0 : 1).disabled(model.title.isEmpty || !editable)
-                    .accessibilityHidden(model.title.isEmpty).frame(width: 30)
-            }.padding(.vertical, 9)
-            if editable, let message = titles.message {
-                Text(message).font(.caption)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.bottom, 5)
-            }
-            Rectangle().fill(Color(hex: 0xEEEEE6)).frame(height: 1).padding(.bottom, 12)
-            VStack(spacing: 0) {
+            HStack(spacing: 7) {
+                Text("主题").font(.system(size: 12)).foregroundStyle(.secondary)
+                    .frame(width: 49, alignment: .leading)
+                TextField("主题（选填）", text: $model.title)
+                    .font(.system(size: 13, weight: .semibold)).textFieldStyle(.plain)
+                    .focused($titleFocused).disabled(!editable)
+                    .accessibilityLabel("主题，选填").frame(height: 30)
+            }.padding(.horizontal, 14).padding(.vertical, 9)
+            ComposerLine()
+            VStack(alignment: .leading, spacing: 4) {
                 ZStack(alignment: .topLeading) {
-                    PasteEditor(text: $model.markdown, enabled: editable, onImages: onImages, onFiles: onFiles, focusRequest: bodyFocusRequest, selection: bodySelection)
+                    PasteEditor(text: $model.markdown, enabled: editable, onImages: onImages,
+                                onFiles: onFiles, focusRequest: bodyFocusRequest, selection: bodySelection)
                     if model.markdown.isEmpty {
-                        Text("正文（必填），支持换行和 emoji；图片选填…")
-                            .font(InkStyle.font(13)).foregroundStyle(InkStyle.placeholder)
-                            .lineSpacing(6).padding(.top, 5).allowsHitTesting(false)
+                        Text("写点什么…").font(.system(size: 13)).foregroundStyle(.secondary)
+                            .padding(.top, 8).allowsHitTesting(false).accessibilityHidden(true)
                     }
-                }.frame(maxHeight: .infinity)
-                HStack(spacing: 0) {
-                    Button { model.markdown = "" } label: {
-                        Text("清空").font(InkStyle.font(10))
-                            .modifier(ComposerActionColor())
-                            .frame(minWidth: 34, minHeight: 26).contentShape(Rectangle())
-                    }.buttonStyle(.plain).disabled(model.markdown.isEmpty || !editable)
-                        .accessibilityLabel("清空正文")
-                    GenerateTextButton(title: "优化排版", isGenerating: layout.isGenerating) {
-                        layout.format(for: model)
-                    }.disabled(!editable || !hasBody)
-                        .padding(.leading, 10)
-                    GenerateTextButton(title: "生成话题", isGenerating: topics.isGenerating) {
-                        topics.generate(for: model)
-                    }.disabled(!editable || !hasBody)
-                        .padding(.leading, 10)
-                    GenerateTextButton(title: "生成标题", isGenerating: titles.isGenerating) {
-                        titles.generate(for: model)
-                    }.disabled(!editable || !hasBody || !model.title.isEmpty)
-                        .padding(.leading, 10)
-                    GenerateTextButton(title: "文字检查", isGenerating: proofreading.isChecking) {
-                        expandedSuggestions = false
-                        proofreading.check(model)
-                    }.disabled(!editable || (!hasBody && model.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty))
-                        .padding(.leading, 10)
-                    Spacer(minLength: 0)
-                    Text("\(model.markdown.count) 字").font(InkStyle.font(10)).monospacedDigit()
-                        .foregroundStyle(InkStyle.placeholder).padding(.horizontal, 4).padding(.trailing, 20)
-                }.buttonStyle(.plain).font(InkStyle.font(10)).frame(height: 30).background(InkStyle.paper)
-                if editable, let message = proofreading.message ?? layout.message ?? topics.message {
-                    Text(message).font(.caption).foregroundStyle(InkStyle.ink)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                }.frame(height: 217)
+                if editable, let message = proofreading.message ?? layout.message ?? topics.message ?? titles.message {
+                    Text(message).font(.caption)
                 }
-
-            // Six 23.4pt lines plus text insets; the 30pt footer never scrolls.
-            }.frame(height: ceil(6 * 23.4 + 10) + 30)
-
-            if editable && !proofreading.suggestions.isEmpty { proofreadingResults }
-        }.foregroundStyle(InkStyle.ink)
+                if editable && !proofreading.suggestions.isEmpty { proofreadingResults }
+            }.padding(.horizontal, 14).padding(.top, 8)
+            HStack(alignment: .bottom, spacing: 8) {
+                AttachmentStrip(model: model, controller: controller)
+                Spacer(minLength: 0)
+                Text("\(model.markdown.count) 字").font(.system(size: 11)).monospacedDigit()
+                    .foregroundStyle(.secondary)
+            }.padding(.horizontal, 14).padding(.top, 4).padding(.bottom, 12)
+            ComposerLine()
+            HStack(spacing: 6) {
+                tools.zIndex(1)
+                Spacer(minLength: 0)
+                if model.overallPhase == .needLogin {
+                    Button("跳过", action: controller.skipWaitingLogins)
+                        .disabled(model.isHandingOff || model.isSettling)
+                } else if model.overallPhase == .preparing {
+                    Button("停止", action: controller.cancel)
+                }
+                DispatchAction(model: model, controller: controller)
+            }.padding(.horizontal, 11).padding(.vertical, 8)
+        }
             .onChange(of: model.markdown) { _, body in topics.contentChanged(to: body); titles.cancel(); layout.cancel(); proofreading.draftChanged(model) }
             .onChange(of: model.title) { topics.cancel(); titles.cancel(); proofreading.draftChanged(model) }
             .onChange(of: model.selectedPlatforms) { topics.cancel(); titles.cancel() }
             .onChange(of: editable) { topics.cancel(); titles.cancel(); layout.cancel(); proofreading.reset() }
             .onDisappear { topics.cancel(); titles.cancel(); layout.cancel(); proofreading.reset() }
+    }
+
+    var tools: some View {
+        HStack(spacing: 2) {
+            DraftTool(title: "优化排版", symbol: "text.alignleft", busy: layout.isGenerating) {
+                layout.format(for: model)
+            }.disabled(!editable || !hasBody)
+            DraftTool(title: "文字检查", symbol: "proofreading", busy: proofreading.isChecking) {
+                expandedSuggestions = false
+                proofreading.check(model)
+            }.disabled(!editable || (!hasBody && model.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty))
+            toolSeparator
+            DraftTool(title: "生成标题", symbol: "title", busy: titles.isGenerating) {
+                titles.generate(for: model)
+            }.disabled(!editable || !hasBody || !model.title.isEmpty)
+            DraftTool(title: "生成话题", symbol: "number", busy: topics.isGenerating) {
+                topics.generate(for: model)
+            }.disabled(!editable || !hasBody)
+            toolSeparator
+            DraftTool(title: "清空正文", symbol: "trash") {
+                confirmClear = true
+            }.disabled(!editable || model.markdown.isEmpty)
+        }
+        .alert("清空正文？", isPresented: $confirmClear) {
+            Button("取消", role: .cancel) {}
+            Button("清空", role: .destructive) { model.markdown = "" }
+        }
+    }
+
+    private var toolSeparator: some View {
+        Rectangle().fill(ComposerStyle.line).frame(width: 1, height: 26)
+            .padding(.leading, 4).padding(.trailing, 3)
     }
 
     private var proofreadingResults: some View {
@@ -242,8 +269,9 @@ struct PasteEditor: NSViewRepresentable {
         // Match the initial clip width so autoresizing does not preserve a fixed width offset.
         let editor = ImagePasteTextView(frame: NSRect(origin: .zero, size: scroll.contentSize))
         editor.delegate = context.coordinator; editor.isRichText = false
-        editor.font = NSFont(name: "Avenir Next", size: 13) ?? .systemFont(ofSize: 13)
-        editor.textColor = NSColor(red: 37/255, green: 41/255, blue: 35/255, alpha: 1)
+        editor.registerForDraggedTypes([.fileURL, .png, .tiff, .init(UTType.jpeg.identifier)])
+        editor.font = NSFont.systemFont(ofSize: 13)
+        editor.textColor = NSColor.textColor
         editor.drawsBackground = false
         editor.focusRingType = .none
         editor.insertionPointColor = editor.textColor ?? .textColor
@@ -251,11 +279,11 @@ struct PasteEditor: NSViewRepresentable {
         editor.autoresizingMask = [.width]; editor.textContainer?.widthTracksTextView = true
         editor.textContainer?.lineFragmentPadding = 0
         // The footer is a separate sibling of the scrolling editor.
-        editor.textContainerInset = NSSize(width: 0, height: 5)
+        editor.textContainerInset = NSSize(width: 0, height: 8)
         editor.textContainer?.lineFragmentPadding = 0
         let paragraph = NSMutableParagraphStyle()
         // Use inter-line spacing rather than stretching the font line box and caret.
-        paragraph.lineSpacing = max(0, 23.4 - (editor.layoutManager?.defaultLineHeight(for: editor.font!) ?? 18))
+        paragraph.lineSpacing = max(0, 23 - (editor.layoutManager?.defaultLineHeight(for: editor.font!) ?? 18))
         editor.defaultParagraphStyle = paragraph
         editor.typingAttributes = [.font: editor.font!, .paragraphStyle: paragraph, .foregroundColor: editor.textColor!]
         scroll.documentView = editor
@@ -314,6 +342,13 @@ final class ImagePasteTextView: NSTextView {
         window.makeFirstResponder(self)
     }
     private static let imageTypes: [NSPasteboard.PasteboardType] = [.png, .tiff, .init(UTType.jpeg.identifier)]
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        let pasteboard = sender.draggingPasteboard
+        for type in [.fileURL] + Self.imageTypes {
+            if readSelection(from: pasteboard, type: type) { return true }
+        }
+        return super.performDragOperation(sender)
+    }
     override var readablePasteboardTypes: [NSPasteboard.PasteboardType] {
         [.fileURL] + Self.imageTypes + super.readablePasteboardTypes.filter { !Self.imageTypes.contains($0) && $0 != .fileURL }
     }
@@ -340,7 +375,7 @@ struct AttachmentStrip: View {
     @State private var preview: String?
     private var editable: Bool { model.overallPhase == .pending }
     var body: some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 6), spacing: 0) {
+        HStack(spacing: 6) {
             ForEach(model.assetPaths, id: \.self) { path in
                 AttachmentTile(path: path, data: model.assetData[path],
                     editable: editable, dragging: dragging == path,
@@ -358,16 +393,7 @@ struct AttachmentStrip: View {
                         }
                     }
             }
-            if model.assetPaths.count < 6 {
-                Button(action: chooseImages) {
-                    Image(systemName: "plus").font(.system(size: 25, weight: .ultraLight))
-                        .foregroundStyle(Color(hex: 0x939C87)).frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .background(Color(hex: 0xF2F3EC), in: RoundedRectangle(cornerRadius: 8))
-                        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color(hex: 0xC9CDBF), style: StrokeStyle(lineWidth: 1, dash: [4])))
-                        .aspectRatio(1, contentMode: .fit).contentShape(Rectangle())
-                }.buttonStyle(.plain).disabled(!editable).help("图片选填，最多 6 张").accessibilityLabel("添加图片")
-            }
-        }.padding(.vertical, 7)
+        }
         .onChange(of: editable) { _, value in if !value { clearDrag() } }
         .onChange(of: model.assetPaths) { _, paths in
             if let dragging, !paths.contains(dragging) { clearDrag() }
@@ -384,10 +410,7 @@ struct AttachmentStrip: View {
         }
     }
     private func clearDrag() { dragging = nil; dropTarget = nil }
-    private func chooseImages() {
-        let panel = NSOpenPanel(); panel.allowedContentTypes = [.image]; panel.allowsMultipleSelection = true
-        panel.begin { response in if response == .OK { controller.addAssets(panel.urls.map(\.path)) } }
-    }
+
 }
 private struct PreviewAsset: Identifiable { let path: String; var id: String { path } }
 
@@ -414,8 +437,8 @@ private struct AttachmentTile: View {
                         Image(nsImage: image).resizable().scaledToFill()
                             .frame(width: geometry.size.width, height: geometry.size.height).clipped()
                     }
-                }.background(Color(hex: 0xEEEEE7)).clipShape(RoundedRectangle(cornerRadius: 8))
-                    .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(InkStyle.ink.opacity(0.07)))
+                }.background(Color(hex: 0xEEEEE7)).clipShape(RoundedRectangle(cornerRadius: 7))
+                    .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(InkStyle.ink.opacity(0.07)))
             }.buttonStyle(.plain).focused($focused).accessibilityLabel("预览图片 \(name)")
                 .overlay {
                     AttachmentDragSource(path: path, data: data, editable: editable,
@@ -427,14 +450,14 @@ private struct AttachmentTile: View {
             if editable {
                 Button(action: remove) {
                     Image(systemName: "xmark").font(.system(size: 9))
-                        .foregroundStyle(Color(hex: 0x4E5648)).frame(width: 19, height: 19)
+                        .foregroundStyle(Color(hex: 0x4E5648)).frame(width: 17, height: 17)
                         .background(InkStyle.paper.opacity(0.92), in: Circle()).shadow(color: .black.opacity(0.13), radius: 2, y: 1)
-                }.buttonStyle(.plain).padding(2).help("移除图片")
+                }.buttonStyle(.plain).padding(1).help("移除图片")
                     .opacity(hovered || focused ? 1 : 0)
                     .accessibilityLabel("移除图片 \(name)")
                     .accessibilityHidden(!hovered && !focused)
             }
-        }.aspectRatio(1, contentMode: .fit)
+        }.frame(width: 29, height: 28)
             .opacity(dragging ? 0.35 : 1).scaleEffect(dragging ? 0.94 : 1)
             .onHover { hovered = $0 }
     }
@@ -478,38 +501,65 @@ struct ChannelGrid: View {
     let model: DispatchModel
     let controller: DispatchController
     @State private var hoveredChannel: String?
+    @Binding var picking: Bool
+    @FocusState private var pickerFocused: Bool
+    private var channels: [ChannelPresentation] { ChannelPresentation.all.filter(\.available) }
     private var editing: Bool { model.overallPhase == .pending }
 
     var body: some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 8) {
-            ForEach(ChannelPresentation.all.filter(\.available)) { channel in
-                Group {
-                    if editing {
-                        Button {
-                            if let platform = channel.platform { controller.select(platform) }
-                        } label: { label(channel) }
-                        .accessibilityAddTraits(channel.isSelected(in: model) ? .isSelected : [])
-                    } else if let platform = channel.platform, controller.canRetry(platform) {
-                        Button { controller.retry(platform) } label: { label(channel) }
-                            .disabled(model.overallPhase == .preparing || model.isHandingOff || model.isSettling)
-                            .help("重试\(channel.name)：关闭旧页面，使用上次稿件重新填写")
-                            .accessibilityLabel("重试\(channel.name)")
-                    } else if let status = status(for: channel), status.canOpen, let platform = channel.platform {
-                        Button { controller.openChannel(platform) } label: { label(channel) }
-                            .disabled(model.isHandingOff || model.isSettling)
-                            .help("\(channel.name)：\(status.title)，点击前往对应页面")
-                            .accessibilityLabel("\(channel.name)，\(status.title)，前往对应页面")
-                    } else {
-                        label(channel)
+        HStack(alignment: .top, spacing: 7) {
+            Text("投递到").font(.system(size: 12)).foregroundStyle(.secondary)
+                .frame(width: 49, height: 30, alignment: .leading)
+            HStack(alignment: .top, spacing: 6) {
+                ChannelTagLayout {
+                    ForEach(channels.filter { channel in
+                        if editing { return channel.isSelected(in: model) }
+                        return channel.platform.map { model.taskPlatforms.contains($0) } ?? false
+                    }) { channel in
+                        Group {
+                            if editing {
+                                Button {
+                                    if let platform = channel.platform { controller.select(platform) }
+                                } label: { label(channel) }
+                                .accessibilityAddTraits(channel.isSelected(in: model) ? .isSelected : [])
+                            } else if let platform = channel.platform, controller.canRetry(platform) {
+                                Button { controller.retry(platform) } label: { label(channel) }
+                                    .disabled(model.overallPhase == .preparing || model.isHandingOff || model.isSettling)
+                                    .help("重试\(channel.name)：关闭旧页面，使用上次稿件重新填写")
+                                    .accessibilityLabel("重试\(channel.name)")
+                            } else if let status = status(for: channel), status.canOpen, let platform = channel.platform {
+                                Button { controller.openChannel(platform) } label: { label(channel) }
+                                    .disabled(model.isHandingOff || model.isSettling)
+                                    .help("\(channel.name)：\(status.title)，点击前往对应页面")
+                                    .accessibilityLabel("\(channel.name)，\(status.title)，前往对应页面")
+                            } else {
+                                label(channel)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(.primary)
+                        .background(ComposerStyle.field, in: Capsule())
+                        .overlay(Capsule().strokeBorder(ComposerStyle.line))
+                        .fixedSize()
+                        .onHover { hoveredChannel = $0 ? channel.id : nil }
+                    }
+                }.padding(.top, 3).frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+                if editing {
+                    Button { picking.toggle() } label: {
+                        Image(systemName: "plus").font(.system(size: 17))
+                            .frame(width: 30, height: 30)
+                            .background(RoundedRectangle(cornerRadius: 6).strokeBorder(ComposerStyle.line))
+                            .contentShape(Rectangle())
+                    }.buttonStyle(.borderless).accessibilityLabel("调整投递渠道")
+                    .focused($pickerFocused)
+                    .anchorPreference(key: ChannelPickerAnchor.self, value: .bounds) { $0 }
+                    .onChange(of: picking) { wasOpen, isOpen in
+                        if wasOpen && !isOpen && editing { pickerFocused = true }
                     }
                 }
-                .buttonStyle(.plain)
-                .foregroundStyle(InkStyle.ink)
-                .background(channel.isSelected(in: model) ? InkStyle.selected : .clear, in: RoundedRectangle(cornerRadius: 7))
-                .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(channel.isSelected(in: model) ? InkStyle.selectedLine : InkStyle.line))
-                .onHover { hoveredChannel = $0 ? channel.id : nil }
             }
-        }.transaction { $0.animation = nil }
+        }.padding(.horizontal, 14).padding(.vertical, 9)
+            .onChange(of: editing) { _, editable in if !editable { picking = false } }
     }
 
     private func status(for channel: ChannelPresentation) -> ChannelStatusPresentation? {
@@ -519,22 +569,21 @@ struct ChannelGrid: View {
     }
 
     private func label(_ channel: ChannelPresentation) -> some View {
-        HStack(spacing: 5) {
+        HStack(spacing: 6) {
+            Text(channel.displayName).font(.system(size: 11)).lineLimit(1)
             Group {
                 if let status = status(for: channel) {
                     statusIcon(status, channel: channel)
-                } else {
-                    ChannelBadge(channel: channel)
+                } else if editing {
+                    Image(systemName: "xmark").font(.system(size: 9))
+                        .foregroundStyle(Color(hex: 0x0566D8))
                 }
-            }.frame(width: 17, height: 17).accessibilityHidden(true)
-            Text(channel.displayName).font(InkStyle.font(11)).lineLimit(1)
-                .frame(maxWidth: .infinity)
-        }.padding(.horizontal, 6).frame(height: 36).frame(maxWidth: .infinity)
-            .contentShape(RoundedRectangle(cornerRadius: 7))
+            }.frame(width: 12, height: 12).accessibilityHidden(true)
+        }.padding(.horizontal, 8).frame(height: 24)
+            .contentShape(Capsule())
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(channel.name)
-            .accessibilityValue(status(for: channel)?.title ?? (channel.isSelected(in: model) ? "已选择" : "未选择"))
-            .help("\(channel.name)\(status(for: channel).map { "：" + $0.title } ?? "")")
+            .accessibilityLabel(editing ? "移除" + channel.name : channel.name)
+            .accessibilityValue(status(for: channel)?.title ?? "已选择")
     }
 
     @ViewBuilder private func statusIcon(_ status: ChannelStatusPresentation, channel: ChannelPresentation) -> some View {
@@ -543,7 +592,7 @@ struct ChannelGrid: View {
         } else {
             let retryHovered = hoveredChannel == channel.id && channel.platform.map { controller.canRetry($0) } == true
             Image(systemName: retryHovered ? "arrow.clockwise" : status == .ready ? "checkmark.circle" : "exclamationmark.circle")
-                .font(.system(size: 15, weight: .regular))
+                .font(.system(size: 12, weight: .regular))
                 .foregroundStyle(Color(hex: status == .ready ? 0x567749 : 0xA16C42))
         }
     }
@@ -559,10 +608,10 @@ struct DispatchAction: View {
         if model.isHandingOff { return "正在打开…" }
         if model.isSettling { return "正在交还浏览器…" }
         switch model.overallPhase {
-        case .pending: return "发布"
+        case .pending: return "开始填写"
         case .preparing: return "正在填写 · \(model.currentPlatform?.title ?? "所选渠道")"
         case .needLogin: return "我已登录，继续"
-        case .awaitingConfirm: return "已填写，需要你手工发布"
+        case .awaitingConfirm: return "去手工发布"
         default: return "去查看"
         }
     }
@@ -585,10 +634,10 @@ struct DispatchAction: View {
                 } else {
                     Text(title).frame(height: 20)
                 }
-            }.font(InkStyle.font(12, weight: .semibold))
-                .frame(maxWidth: .infinity).padding(.horizontal, 12).frame(height: 42).clipped()
-                .foregroundStyle(InkStyle.paper).background(InkStyle.ink, in: RoundedRectangle(cornerRadius: 8))
-                .contentShape(RoundedRectangle(cornerRadius: 8))
+            }.font(.system(size: 13, weight: .semibold))
+                .padding(.horizontal, 12).frame(height: 28)
+                .foregroundStyle(.white).background(Color(hex: 0x242428), in: RoundedRectangle(cornerRadius: 6))
+                .contentShape(RoundedRectangle(cornerRadius: 6))
         }.buttonStyle(.plain).disabled(filling || model.isHandingOff || model.isSettling)
             .animation(reduceMotion ? nil : .timingCurve(0.2, 0.7, 0.3, 1, duration: 0.42), value: model.currentPlatform)
             .accessibilityLabel(title)

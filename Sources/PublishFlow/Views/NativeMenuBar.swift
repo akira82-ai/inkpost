@@ -11,7 +11,6 @@ final class NativeMenuBar: NSObject, NSWindowDelegate, NSMenuDelegate {
     let item: NSStatusItem
     let mainWindow: NSWindow
     let revealAnimator = WindowRevealAnimator()
-    private var revealAnchorX: CGFloat?
     private let controller: DispatchController
     private let presentation: TaskPresentation
     private let showSettings: () -> Void
@@ -46,15 +45,16 @@ final class NativeMenuBar: NSObject, NSWindowDelegate, NSMenuDelegate {
         button.imagePosition = .imageLeading
         button.font = .menuBarFont(ofSize: 0)
         mainWindow.title = "墨驿"
-        mainWindow.styleMask = [.titled, .closable, .miniaturizable]
-        mainWindow.titleVisibility = .visible
-        mainWindow.titlebarAppearsTransparent = false
-        mainWindow.standardWindowButton(.closeButton)?.isHidden = false
-        mainWindow.standardWindowButton(.miniaturizeButton)?.isHidden = false
-        mainWindow.standardWindowButton(.miniaturizeButton)?.target = self
-        mainWindow.standardWindowButton(.miniaturizeButton)?.action = #selector(minimizeToBackground)
-        mainWindow.standardWindowButton(.zoomButton)?.isHidden = false
-        mainWindow.standardWindowButton(.zoomButton)?.isEnabled = false
+        mainWindow.styleMask = [.titled, .closable, .fullSizeContentView]
+        mainWindow.titleVisibility = .hidden
+        mainWindow.titlebarAppearsTransparent = true
+        mainWindow.titlebarSeparatorStyle = .none
+        mainWindow.backgroundColor = .clear
+        mainWindow.isOpaque = false
+        mainWindow.isMovableByWindowBackground = true
+        mainWindow.standardWindowButton(.closeButton)?.isHidden = true
+        mainWindow.standardWindowButton(.miniaturizeButton)?.isHidden = true
+        mainWindow.standardWindowButton(.zoomButton)?.isHidden = true
         // Move the one window to the active Space on invocation; never join all Spaces.
         // Auxiliary fullscreen presentation permits invocation over another app's fullscreen Space.
         mainWindow.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary, .fullScreenDisallowsTiling]
@@ -63,10 +63,6 @@ final class NativeMenuBar: NSObject, NSWindowDelegate, NSMenuDelegate {
         mainWindow.level = .normal
         mainWindow.hidesOnDeactivate = false
         mainWindow.delegate = self
-        let accessory = NSTitlebarAccessoryViewController()
-        accessory.view = UpdateTitlebarControls(updates: updates)
-        accessory.layoutAttribute = .right
-        mainWindow.addTitlebarAccessoryViewController(accessory)
         accessibilityObserver = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil, queue: .main
         ) { [weak self] _ in
@@ -215,7 +211,7 @@ final class NativeMenuBar: NSObject, NSWindowDelegate, NSMenuDelegate {
             .notice("Show requested: visible=\(self.mainWindow.isVisible), focused=\(alreadyFocused), reveal=\(shouldReveal)")
         // Order before activation so the window moves here instead of activating its old Space.
         if shouldReveal { positionMainWindow() }
-        if shouldReveal { revealAnimator.prepare(mainWindow, anchorX: revealAnchorX) }
+        if shouldReveal { revealAnimator.prepare(mainWindow) }
         mainWindow.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
         revealAnimator.start()
@@ -234,15 +230,13 @@ final class NativeMenuBar: NSObject, NSWindowDelegate, NSMenuDelegate {
         let screen = anchorWindow?.screen ?? NSScreen.main
         guard let visible = screen?.visibleFrame else { return }
         mainWindow.contentView?.layoutSubtreeIfNeeded()
-        let fitting = mainWindow.contentView?.fittingSize ?? NSSize(width: 420, height: 540)
-        let width = min(420, visible.width - 24)
-        let titleHeight = mainWindow.frame.height - mainWindow.contentLayoutRect.height
-        let height = min(max(1, fitting.height) + titleHeight, visible.height - 16)
+        let fitting = mainWindow.contentView?.fittingSize ?? NSSize(width: ComposerStyle.width, height: 540)
+        let width = min(ComposerStyle.width, visible.width - 24)
+        let height = min(max(1, fitting.height), visible.height - 16)
         let iconX = anchor?.midX ?? visible.midX
-        // Keep the capsule centered under the glyph and grow toward available space.
+        // Align the composer with the status icon while keeping it on screen.
         let preferredX = iconX > visible.midX ? iconX - width + 54 : iconX - 54
         let x = min(max(preferredX, visible.minX + 12), visible.maxX - width - 12)
-        revealAnchorX = iconX
         let y = max(visible.minY + 8, min(anchor?.minY ?? visible.maxY, visible.maxY) - 8 - height)
         mainWindow.setFrame(NSRect(x: x, y: y, width: width, height: height), display: true)
     }
@@ -310,7 +304,6 @@ final class NativeMenuBar: NSObject, NSWindowDelegate, NSMenuDelegate {
         NSApp.orderFrontStandardAboutPanel(options: [.applicationName: "墨驿"])
     }
     @objc private func quit() { NSApp.terminate(nil) }
-    @objc private func minimizeToBackground() { hideMainWindow() }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         hideMainWindow()

@@ -363,5 +363,3 @@ swift test --no-parallel \
 - 参考 Echo 的钥匙串、模型获取及请求生命周期设计。AISettings 保存非敏感配置和墨驿专属密钥，AIClient 提供 OpenAI 兼容 models 与 chat/completions 调用，AISettingsController 管理设置操作，AISettingsView 负责显示。
 - 远程接口要求 HTTPS，本机 HTTP 支持 localhost 和回环地址。拒绝带用户信息、查询参数及完整操作路径的基础地址。拒绝重定向，错误仅展示 HTTP 状态，不展示响应正文或凭据。
 - 获取模型不代表文本调用成功；测试连接使用选定模型发送固定测试文字。超时 60 秒，可取消，使用请求身份隔离迟到结果。
-
-- 2026-11-30 页面打开超时修复：EgoBridge 为首个可操作状态设置 7 秒截止时间，严格超时结束辅助进程，八个浏览器渠道复用同一入口并识别登录页。watchdog 专项通过。完整渠道回归受当前系统剪贴板中的微信/QQ 私有富文本格式无法读取影响，粘贴保护主动停止，未将该轮记为全量通过。

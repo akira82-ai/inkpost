@@ -26,16 +26,16 @@ final class JikeChannelAdapter: ChannelAdapter {
         let uploadPaths = try context.uploadPaths(for: request)
         try context.advance(.openingEditor)
         context.diagnostic("打开即刻关注页，定位「分享你的想法…」编辑器")
-        let raw = try await context.bridge.openChannel("""
+        let raw = try await context.bridge.run("""
             // jike:open-editor
             const current = await page.url();
             if (current !== 'https://web.okjike.com/following') {
               if (\(opened ? "true" : "false")) throw new Error('即刻已离开原编辑页，请返回原页面后继续');
-              await page.goto('https://web.okjike.com/following', {waitUntil:'domcontentloaded', timeout:openingTimeLeft()});
+              await page.goto('https://web.okjike.com/following');
             }
-            await waitForOpening(() => location.origin === 'https://web.okjike.com' && ( [...document.querySelectorAll('\(Self.editor)')].some(el => el.checkVisibility({checkVisibilityCSS:true, checkOpacity:true}) && !el.matches('[disabled], [readonly], [aria-disabled="true"]')) ||
+            await page.waitForFunction(() => !!document.querySelector('\(Self.editor)') ||
               /login|signin/.test(location.pathname) || [...document.querySelectorAll('button,a')].some(el =>
-                el.getBoundingClientRect().width > 0 && /^(登录|登录即刻|立即登录)$/.test(el.textContent.trim()))));
+                el.getBoundingClientRect().width > 0 && /^(登录|登录即刻|立即登录)$/.test(el.textContent.trim())), undefined, {timeout:20000});
             const loginRequired = await page.evaluate(() => !document.querySelector('\(Self.editor)') &&
               (/login|signin/.test(location.pathname) || [...document.querySelectorAll('button,a')].some(el =>
                 el.getBoundingClientRect().width > 0 && /^(登录|登录即刻|立即登录)$/.test(el.textContent.trim()))));

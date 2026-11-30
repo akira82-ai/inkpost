@@ -1,6 +1,6 @@
 # Bonjour adapter maintenance
 
-- Entry: https://bonjour.bio/. Open the visible main-navigation 发帖 button, excluding the hidden duplicate trigger. Scope all editor operations to `[data-community-post-composer-dialog]`.
+- Entry: https://bonjour.bio/. Click the visible `div[data-navigation-item="share"]` and wait for the composer to focus its textarea. Scope all editor operations to `[data-community-post-composer-dialog]`.
 - Body: `textarea[data-community-post-composer-input]`; observed autofocus and maxlength=5000 on 2026-11-25. Count UTF-16 units including optional title and separating newline. Do not modify the received request.
 - Reuse ClipboardPasteService and ImageClipboardSession, with native Meta+V only. PNGs come from ChannelExecutionContext.uploadPaths; do not convert assets or call keyboard.paste.
 - Attachment tiles: `[data-community-media-slide]`, kind=image. Wait for loaded image status and a decoded image backed by either a same-origin blob or HTTPS cdn.bonjour.bio URL. Native clipboard paste was observed to retain ready local blob previews; do not claim server upload from preview readiness. Identity excludes CDN resize query; preserve count, order and confirmed identity checkpoints. Never blindly repeat an uncertain paste.

@@ -38,15 +38,15 @@ final class BilibiliChannelAdapter: ChannelAdapter {
         let paths = try context.uploadPaths(for: request)
         try context.advance(.openingEditor)
         context.diagnostic("打开 B站动态页；点击标题和正文后原样粘贴，不点击发布")
-        let raw = try await context.bridge.openChannel("""
+        let raw = try await context.bridge.run("""
             // bilibili:open-editor
             const valid = value => { const url = new URL(value); return url.origin === 'https://t.bilibili.com' && url.pathname === '/'; };
             if (!valid(await page.url())) {
               if (\(opened ? "true" : "false")) throw new Error('B站已离开原动态页，请返回原页面后继续');
-              await page.goto('https://t.bilibili.com/', {waitUntil:'domcontentloaded', timeout:openingTimeLeft()});
+              await page.goto('https://t.bilibili.com/');
             }
-            await waitForOpening(() => location.origin === 'https://t.bilibili.com' && ( [...document.querySelectorAll('\(Self.editor)')].some(el => el.checkVisibility({checkVisibilityCSS:true, checkOpacity:true}) && !el.matches('[disabled], [readonly], [aria-disabled="true"]')) ||
-              [...document.querySelectorAll('a,button,.header-login-entry')].some(el => el.getBoundingClientRect().width > 0 && /^(登录|立即登录)$/.test(el.textContent.trim()))));
+            await page.waitForFunction(() => !!document.querySelector('\(Self.editor)') ||
+              [...document.querySelectorAll('a,button,.header-login-entry')].some(el => el.getBoundingClientRect().width > 0 && /^(登录|立即登录)$/.test(el.textContent.trim())), undefined, {timeout:20000});
             const loginRequired = await page.evaluate(() => [...document.querySelectorAll('a,button,.header-login-entry')].some(el =>
               el.getBoundingClientRect().width > 0 && /^(登录|立即登录)$/.test(el.textContent.trim())));
             cliLog(JSON.stringify({ok:true,loginRequired}));

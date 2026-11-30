@@ -245,24 +245,18 @@ final class ZhihuChannelAdapter: ChannelAdapter {
               destination.query == nil, destination.fragment == nil else {
             throw EgoBridge.BridgeError.toolFailed("知乎想法仅允许打开首页，不能转到文章或其他页面")
         }
-        let raw = try await bridge.openChannel("""
+        return try await bridge.run("""
             // zhihu:open-editor
-            if (await page.url() !== 'https://www.zhihu.com/') await page.goto('https://www.zhihu.com/', {waitUntil:'domcontentloaded', timeout:openingTimeLeft()});
-            await waitForOpening(() => {
+            if (await page.url() !== 'https://www.zhihu.com/') await page.goto('https://www.zhihu.com/');
+            await page.waitForFunction(() => {
               const visible = el => !!el && el.getBoundingClientRect().width > 0 && el.getBoundingClientRect().height > 0;
-              return (location.origin === 'https://www.zhihu.com' && location.pathname === '/' &&
-                ([...document.querySelectorAll('button,[role="button"]')].some(el =>
-                  el.textContent.trim() === '分享此刻的想法...' && visible(el) && !el.matches('[disabled],[aria-disabled="true"]')) ||
-                 visible(document.querySelector('textarea[name="title"]:not([disabled]):not([readonly])')))) ||
+              return document.body.innerText.includes('分享此刻的想法') || visible(document.querySelector('textarea[name="title"]')) ||
                 visible(document.querySelector('input[type="password"]')) || location.pathname.includes('signin');
-            });
+            }, undefined, {timeout:15000});
             const loginRequired = await page.evaluate(() => location.pathname.includes('signin') ||
               [...document.querySelectorAll('input[type="password"]')].some(el => el.getBoundingClientRect().width > 0));
-            cliLog(JSON.stringify({ok:true,loginRequired}));
-            """)
-        if try JSONDecoder().decode(Navigation.self, from: Data(raw.utf8)).loginRequired == true { return raw }
-        return try await bridge.run("""
-            // zhihu:expand-editor
+            if (loginRequired) cliLog(JSON.stringify({ok:true,loginRequired:true}));
+            else {
               const expanded = await page.evaluate(() => {
                 const el = document.querySelector('textarea[name="title"]');
                 return !!el && el.getBoundingClientRect().width > 0 && el.getBoundingClientRect().height > 0;
@@ -270,7 +264,8 @@ final class ZhihuChannelAdapter: ChannelAdapter {
               if (!expanded) await channelClick('text="分享此刻的想法..."', {label:'展开知乎想法编辑器'});
               await page.waitForSelector('textarea[name="title"]', {state:'visible',timeout:10000});
               await page.waitForSelector('[contenteditable="true"]', {state:'visible',timeout:10000});
-            cliLog(JSON.stringify({ok:true,composerReady:true}));
+              cliLog(JSON.stringify({ok:true,composerReady:true}));
+            }
             """)
     }
 }

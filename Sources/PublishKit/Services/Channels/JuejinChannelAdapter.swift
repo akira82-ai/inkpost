@@ -40,16 +40,16 @@ final class JuejinChannelAdapter: ChannelAdapter {
         let paths = try context.uploadPaths(for: request)
         try context.advance(.openingEditor)
         context.diagnostic("打开掘金沸点；每次填写先清空旧正文和附件")
-        let raw = try await context.bridge.openChannel("""
+        let raw = try await context.bridge.run("""
             // juejin:open-editor
             const current = await page.url();
             const valid = value => { const url = new URL(value); return url.origin === "https://juejin.cn" && ["/pins", "/pins/", "/pins/new", "/pins/hot", "/pins/following"].includes(url.pathname); };
             if (!valid(current)) {
               if (\(opened ? "true" : "false")) throw new Error('掘金已离开原沸点页，请返回原页面后继续');
-              await page.goto('https://juejin.cn/pins', {waitUntil:'domcontentloaded', timeout:openingTimeLeft()});
+              await page.goto('https://juejin.cn/pins');
             }
-            await waitForOpening(() => location.origin === 'https://juejin.cn' && ( [...document.querySelectorAll('\(Self.editor)')].some(el => el.checkVisibility({checkVisibilityCSS:true, checkOpacity:true}) && !el.matches('[disabled], [readonly], [aria-disabled="true"]')) ||
-              [...document.querySelectorAll('button,a')].some(el => el.getBoundingClientRect().width > 0 && /^(登录|登录\\s*\\/\\s*注册|立即登录)$/.test(el.textContent.trim()))));
+            await page.waitForFunction(() => !!document.querySelector('\(Self.editor)') ||
+              [...document.querySelectorAll('button,a')].some(el => el.getBoundingClientRect().width > 0 && /^(登录|登录\\s*\\/\\s*注册|立即登录)$/.test(el.textContent.trim())), undefined, {timeout:20000});
             const loginRequired = await page.evaluate(() =>
               !document.querySelector('a[href="https://juejin.cn/notification"], a[href="/notification"]') &&
               [...document.querySelectorAll('button,a')].some(el => el.getBoundingClientRect().width > 0 && /^(登录|登录\\s*\\/\\s*注册|立即登录)$/.test(el.textContent.trim())));

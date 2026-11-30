@@ -28,12 +28,13 @@ final class XChannelAdapter: ChannelAdapter {
         try validate(request)
         let uploadPaths = try context.uploadPaths(for: request)
         try context.advance(.openingEditor)
-        let raw = try await context.bridge.run("""
+        let raw = try await context.bridge.openChannel("""
             // x:open-editor
             const current = await page.url();
-            if (current !== 'https://x.com/compose/post' && current !== 'https://x.com/home') await page.goto('https://x.com/home');
-            await page.waitForFunction(() => location.pathname.includes('/login') || location.pathname.includes('/flow/') ||
-                !!document.querySelector('\(Self.editor)') || !!document.querySelector('a[href="/compose/post"]'), undefined, {timeout:20000});
+            if (current !== 'https://x.com/compose/post' && current !== 'https://x.com/home') await page.goto('https://x.com/home', {waitUntil:'domcontentloaded', timeout:openingTimeLeft()});
+            await waitForOpening(() => location.origin === 'https://x.com' && (location.pathname.includes('/login') || location.pathname.includes('/flow/') ||
+                (['/home','/compose/post'].includes(location.pathname) && (
+                [...document.querySelectorAll('\(Self.editor)')].some(el => el.checkVisibility({checkVisibilityCSS:true, checkOpacity:true}) && !el.matches('[disabled], [readonly], [aria-disabled="true"]')) || [...document.querySelectorAll('a[href="/compose/post"]')].some(el => el.checkVisibility({checkVisibilityCSS:true, checkOpacity:true}) && !el.matches('[disabled], [readonly], [aria-disabled="true"]'))))));
             const loginRequired = await page.evaluate(() => location.pathname.includes('/login') || location.pathname.includes('/flow/'));
             cliLog(JSON.stringify({ok:true,loginRequired}));
             """)

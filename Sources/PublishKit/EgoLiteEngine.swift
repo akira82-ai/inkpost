@@ -1,4 +1,5 @@
 import Foundation
+import Darwin
 
 /// 步骤执行结果：取适配器脚本输出的最后一行 JSON（cliLog 产物）。
 public struct StepResult {
@@ -99,11 +100,13 @@ public struct EgoLiteEngine {
 
     /// 运行任意官方规范脚本（调试/清理用）
     @discardableResult
-    public func runRaw(script: String, timeout: TimeInterval = 60) async throws -> StepResult {
-        try await executeAndCollect(script: script, timeout: timeout)
+    public func runRaw(script: String, timeout: TimeInterval = 60, strictTimeout: Bool = false) async throws -> StepResult {
+        try await executeAndCollect(script: script, timeout: timeout, strictTimeout: strictTimeout)
     }
 
-    private func executeAndCollect(script: String, timeout: TimeInterval) async throws -> StepResult {
+    private func executeAndCollect(script: String, timeout: TimeInterval, strictTimeout: Bool = false) async throws -> StepResult {
+        let clock = ContinuousClock()
+        let deadline = clock.now.advanced(by: .seconds(timeout))
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: binaryPath)
         proc.arguments = ["nodejs"]
@@ -142,9 +145,12 @@ public struct EgoLiteEngine {
                 throw error
             }
             let killer = Task {
-                do { try await Task.sleep(nanoseconds: UInt64(timeout * 1_000_000_000)) }
+                do { try await clock.sleep(until: deadline) }
                 catch { return }
-                if proc.isRunning { proc.terminate() }
+                if proc.isRunning {
+                    if strictTimeout { _ = kill(proc.processIdentifier, SIGKILL) }
+                    else { proc.terminate() }
+                }
             }
             defer { killer.cancel() }
             let status: Int32 = await withCheckedContinuation { cont in
@@ -153,11 +159,16 @@ public struct EgoLiteEngine {
             try Task.checkCancellation()
             return status
         } onCancel: {
-            if proc.isRunning { proc.terminate() }
+            if proc.isRunning {
+                if strictTimeout { _ = kill(proc.processIdentifier, SIGKILL) }
+                else { proc.terminate() }
+            }
         }
 
         // 给 readability handler 一点时间收尾
-        try await Task.sleep(nanoseconds: 200_000_000)
+        if strictTimeout && clock.now >= deadline { throw EngineError.timeout }
+        let outputDeadline = clock.now.advanced(by: .milliseconds(200))
+        try await clock.sleep(until: strictTimeout ? min(deadline, outputDeadline) : outputDeadline)
         stdout.fileHandleForReading.readabilityHandler = nil
         stderr.fileHandleForReading.readabilityHandler = nil
 

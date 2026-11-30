@@ -90,22 +90,49 @@ public struct EgoBridge {
     // MARK: - 执行内核
 
     /// 把一段官方 helper 调用包进"Space 恢复 + 单脚本执行 + 结果提取"
-    func run(_ body: String) async throws -> String {
+    func openChannel(_ body: String) async throws -> String {
+        do {
+            return try await run(body, opening: true)
+        } catch EgoLiteEngine.EngineError.timeout {
+            throw ChannelFailure(code: .editorUnavailable, stage: .openingEditor,
+                detail: "页面未就绪，请前往查看", recovery: .inspectionRequired)
+        }
+    }
+
+    func run(_ body: String, opening: Bool = false) async throws -> String {
         try Task.checkCancellation()
         let helpers = body.contains("channelClick(") ? ChannelBrowserOperations.clickSource : ""
+        let deadline = opening ? """
+        const openingDeadline = performance.now() + 7000;
+        const openingTimeLeft = () => Math.max(1, Math.floor(openingDeadline - performance.now()));
+        const waitForOpening = async predicate => {
+            try {
+                await page.waitForFunction(predicate, undefined, {timeout: openingTimeLeft()});
+            } catch (error) {
+                if (openingTimeLeft() <= 1) openingTimedOut = true;
+                throw error;
+            }
+        };
+        let openingTimedOut = false;
+        """ : ""
+        let timeoutMarker = opening ? ", openingTimedOut: openingTimedOut || openingTimeLeft() <= 1" : ""
         let script = """
+        \(deadline)
         const task = await taskSpace(\(spaceID.map(String.init) ?? jsStr(spaceName)));
         const page = task.page(\(jsStr(pageLabel)));
         try {
           \(helpers)
           \(body)
         } catch (e) {
-          cliLog(JSON.stringify({ ok: false, error: String(e && e.message || e) }));
+          cliLog(JSON.stringify({ ok: false, error: String(e && e.message || e)\(timeoutMarker) }));
         }
         """
-        let result = try await engine.runRaw(script: script, timeout: 120)
+        let result = try await engine.runRaw(script: script, timeout: opening ? 7 : 120, strictTimeout: opening)
         // EgoLiteEngine 已提取最后一行 JSON；此处还原为字符串供适配器读取
         if let json = result.json {
+            if opening, json["openingTimedOut"] as? Bool == true {
+                throw EgoLiteEngine.EngineError.timeout
+            }
             if let err = json["error"] as? String {
                 throw BridgeError.toolFailed(err)
             }

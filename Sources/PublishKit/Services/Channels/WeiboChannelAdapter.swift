@@ -37,17 +37,16 @@ final class WeiboChannelAdapter: ChannelAdapter {
         let uploadPaths = try context.uploadPaths(for: request)
         try context.advance(.openingEditor)
         context.diagnostic("打开微博首页，通过「发微博」进入快捷发布")
-        let raw = try await context.bridge.run("""
+        let raw = try await context.bridge.openChannel("""
             // weibo:open-editor
             const current = await page.url();
             if (current !== 'https://weibo.com/') {
                 if (\(opened ? "true" : "false") && !/passport|login/.test(current)) throw new Error('微博已离开原首页，请返回原页面后继续');
-                if (!\(opened ? "true" : "false")) await page.goto('https://weibo.com/');
+                if (!\(opened ? "true" : "false")) await page.goto('https://weibo.com/', {waitUntil:'domcontentloaded', timeout:openingTimeLeft()});
             }
-            await page.waitForFunction(() => !!document.querySelector('button[title=\"发微博\"]') || !!document.querySelector('\(Self.editor)') ||
-                /passport|login/.test(location.hostname + location.pathname) ||
+            await waitForOpening(() => /passport|login/.test(location.hostname + location.pathname) || (location.origin === 'https://weibo.com' && ([...document.querySelectorAll('button[title=\"发微博\"]')].some(el => el.checkVisibility({checkVisibilityCSS:true, checkOpacity:true}) && !el.matches('[disabled], [readonly], [aria-disabled="true"]')) || [...document.querySelectorAll('\(Self.editor)')].some(el => el.checkVisibility({checkVisibilityCSS:true, checkOpacity:true}) && !el.matches('[disabled], [readonly], [aria-disabled="true"]')) ||
                 [...document.querySelectorAll('button,a')].some(el => el.getBoundingClientRect().width > 0 &&
-                    /^(登录|立即登录|登录微博)$/.test(el.textContent.trim())), undefined, {timeout:20000});
+                    /^(登录|立即登录|登录微博)$/.test(el.textContent.trim())))));
             const loginRequired = await page.evaluate(() => !document.querySelector('button[title=\"发微博\"]') && !document.querySelector('\(Self.editor)') &&
                 (/passport|login/.test(location.hostname + location.pathname) ||
                 [...document.querySelectorAll('button,a')].some(el => el.getBoundingClientRect().width > 0 &&

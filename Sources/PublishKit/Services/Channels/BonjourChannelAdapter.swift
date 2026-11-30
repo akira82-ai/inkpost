@@ -38,15 +38,17 @@ final class BonjourChannelAdapter: ChannelAdapter {
         let uploadPaths = try context.uploadPaths(for: request)
         try context.advance(.openingEditor)
         context.diagnostic("打开 Bonjour 首页，通过「发帖」进入编辑窗口")
-        let raw = try await context.bridge.run("""
+        let raw = try await context.bridge.openChannel("""
             // bonjour:open-editor
             const current = await page.url();
             if (current !== 'https://bonjour.bio/') {
                 if (\(opened ? "true" : "false")) throw new Error('Bonjour 已离开原页面，请返回后继续');
-                await page.goto('https://bonjour.bio/');
+                await page.goto('https://bonjour.bio/', {waitUntil:'domcontentloaded', timeout:openingTimeLeft()});
             }
-            await page.waitForFunction(() => !!document.querySelector('nav[aria-label="主导航"] a[href="/settings"]') ||
-                [...document.querySelectorAll('button,a')].some(el => el.getBoundingClientRect().width > 0 && /^(登录|注册或登录|立即登录)$/.test(el.textContent.trim())), undefined, {timeout:20000});
+            await waitForOpening(() => location.origin === 'https://bonjour.bio' && ( ([...document.querySelectorAll('\(Self.editor)')].some(el => el.checkVisibility() && !el.matches('[disabled],[readonly]')) ||
+                [...document.querySelectorAll('nav[aria-label="主导航"] button:not([aria-hidden="true"])')].some(el =>
+                  el.textContent.trim() === '发帖' && el.checkVisibility() && !el.matches('[disabled],[aria-disabled="true"]'))) ||
+                [...document.querySelectorAll('button,a')].some(el => el.getBoundingClientRect().width > 0 && /^(登录|注册或登录|立即登录)$/.test(el.textContent.trim()))));
             const loginRequired = await page.evaluate(() => !document.querySelector('nav[aria-label="主导航"] a[href="/settings"]'));
             cliLog(JSON.stringify({ok:true,loginRequired}));
             """)

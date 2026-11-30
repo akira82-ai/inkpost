@@ -29,13 +29,13 @@ final class WeChatStickerChannelAdapter: ChannelAdapter {
         try context.advance(.openingEditor)
         if !openingAttempted {
             let page = try context.bridge
-            let raw = try await page.run("""
+            let raw = try await page.openChannel("""
                 if (new URL(await page.url()).origin !== 'https://mp.weixin.qq.com') {
-                    await page.goto('https://mp.weixin.qq.com/');
+                    await page.goto('https://mp.weixin.qq.com/', {waitUntil:'domcontentloaded', timeout:openingTimeLeft()});
                 }
-                await page.waitForFunction(() =>
-                    [...document.querySelectorAll('.new-creation__menu-title')].some(e => e.getClientRects().length && e.textContent.trim() === '贴图') ||
-                    !!document.querySelector('.login__type__container, .login__type__container__scan, .login__qrcode'), undefined, {timeout:20000});
+                await waitForOpening(() => location.origin === 'https://mp.weixin.qq.com' && (
+                    [...document.querySelectorAll('.new-creation__menu-title')].some(e => e.checkVisibility() && !e.closest('[disabled],[aria-disabled="true"]') && e.textContent.trim() === '贴图') ||
+                    [...document.querySelectorAll('.login__type__container, .login__type__container__scan, .login__qrcode')].some(el => el.checkVisibility({checkVisibilityCSS:true, checkOpacity:true}) && !el.matches('[disabled], [readonly], [aria-disabled="true"]'))));
                 const login = await page.evaluate(() =>
                     ![...document.querySelectorAll('.new-creation__menu-title')].some(e => e.getClientRects().length && e.textContent.trim() === '贴图'));
                 cliLog(JSON.stringify({login}));

@@ -53,6 +53,7 @@ private struct DraftTool: View {
     let title: String
     let symbol: String
     var busy = false
+    var alignHintLeading = false
     let action: () -> Void
     @State private var hovering = false
     @FocusState private var focused: Bool
@@ -80,13 +81,13 @@ private struct DraftTool: View {
         .focused($focused)
         .disabled(busy)
         .accessibilityLabel(title)
-        .overlay(alignment: .top) {
+        .overlay(alignment: alignHintLeading ? .topLeading : .top) {
             if hovering || focused {
                 Text(title).font(.system(size: 11)).fixedSize()
                     .padding(.horizontal, 7).padding(.vertical, 4)
                     .foregroundStyle(.white)
                     .background(Color(hex: 0x27282C), in: RoundedRectangle(cornerRadius: 5))
-                    .alignmentGuide(.top) { $0[.bottom] + 4 }
+                    .alignmentGuide(.top) { $0[.bottom] + 9 }
                     .allowsHitTesting(false).accessibilityHidden(true)
             }
         }
@@ -153,7 +154,7 @@ struct ComposerFields: View {
                     Button("停止", action: controller.cancel)
                 }
                 DispatchAction(model: model, controller: controller)
-            }.padding(.horizontal, 11).padding(.vertical, 8)
+            }.padding(.horizontal, 11).padding(.vertical, 8).zIndex(1)
         }
             .onChange(of: model.markdown) { _, body in topics.contentChanged(to: body); titles.cancel(); layout.cancel(); proofreading.draftChanged(model) }
             .onChange(of: model.title) { topics.cancel(); titles.cancel(); proofreading.draftChanged(model) }
@@ -164,7 +165,7 @@ struct ComposerFields: View {
 
     var tools: some View {
         HStack(spacing: 2) {
-            DraftTool(title: "优化排版", symbol: "text.alignleft", busy: layout.isGenerating) {
+            DraftTool(title: "优化排版", symbol: "text.alignleft", busy: layout.isGenerating, alignHintLeading: true) {
                 layout.format(for: model)
             }.disabled(!editable || !hasBody)
             DraftTool(title: "文字检查", symbol: "proofreading", busy: proofreading.isChecking) {

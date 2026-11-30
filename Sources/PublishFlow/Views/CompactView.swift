@@ -114,6 +114,9 @@ struct CompactView: View {
                     ZStack(alignment: .topLeading) {
                         Color.clear.contentShape(Rectangle())
                             .onTapGesture { pickingChannels = false }
+                            .onContinuousHover { phase in
+                                if case .active = phase { NSCursor.arrow.set() }
+                            }
                             .accessibilityHidden(true)
                         channelPicker
                             .offset(x: bounds.maxX - 210, y: bounds.maxY + 5)
@@ -133,26 +136,59 @@ struct CompactView: View {
         let channels = ChannelPresentation.all.filter(\.available)
         return VStack(spacing: 0) {
             ForEach(channels) { channel in
-                Toggle(channel.displayName, isOn: Binding(
-                    get: { channel.isSelected(in: model) },
-                    set: { checked in
-                        if let platform = channel.platform, checked != channel.isSelected(in: model) {
-                            controller.select(platform)
-                        }
-                    }
-                ))
-                .toggleStyle(.checkbox).font(.system(size: 12))
+                ChannelPickerRow(name: channel.displayName, checked: channel.isSelected(in: model)) {
+                    if let platform = channel.platform { controller.select(platform) }
+                }
                 .focused($focusedChannel, equals: channel.id)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .frame(height: 30).padding(.horizontal, 7)
             }
         }
         .padding(5).frame(width: 210)
         .background(ComposerStyle.field, in: RoundedRectangle(cornerRadius: 8))
         .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(ComposerStyle.line).allowsHitTesting(false))
         .shadow(color: .black.opacity(0.2), radius: 12, y: 8)
+        .onContinuousHover { phase in
+            if case .active(let point) = phase {
+                let insideRow = point.x >= 5 && point.x < 205
+                    && point.y >= 5 && point.y < CGFloat(channels.count) * 30 + 5
+                (insideRow ? NSCursor.pointingHand : NSCursor.arrow).set()
+            }
+        }
         .onAppear { focusedChannel = channels.first?.id }
         .onExitCommand { pickingChannels = false }
     }
 
+}
+
+
+private struct ChannelPickerRow: View {
+    let name: String
+    let checked: Bool
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Image(systemName: checked ? "checkmark.square.fill" : "square")
+                    .font(.system(size: 14))
+                    .foregroundStyle(checked ? Color.accentColor : Color.secondary)
+                    .accessibilityHidden(true)
+                Text(name).font(.system(size: 12))
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 7)
+            .frame(height: 30)
+            .background(hovering ? Color(nsColor: NSColor(name: nil) { appearance in
+                appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+                    ? .selectedContentBackgroundColor.withAlphaComponent(0.25)
+                    : NSColor(srgbRed: 234/255, green: 242/255, blue: 1, alpha: 1)
+            }) : .clear, in: RoundedRectangle(cornerRadius: 5))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .accessibilityLabel(name)
+        .accessibilityAddTraits(checked ? .isSelected : [])
+        .accessibilityValue(checked ? "已选" : "未选")
+    }
 }

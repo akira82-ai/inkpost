@@ -203,11 +203,13 @@ final class XChannelAdapter: ChannelAdapter {
         const tiles = [...root.querySelectorAll('\(attachments)')];
         const images = tiles.map(tile => {
             const imgs = tile.querySelectorAll('img');
-            if (imgs.length !== 1 || tile.querySelector('video') || tile.querySelectorAll('\(removeMedia)').length !== 1)
+            const removeCount = tile.querySelectorAll('\(removeMedia)').length;
+            if (imgs.length > 1 || tile.querySelector('video') || removeCount > 1)
                 throw new Error('X 附件结构变化或存在非图片附件');
+            // X creates the media card before inserting its image during PNG processing.
             const img = imgs[0];
-            return {identity:img.src,
-                ready:img.complete && img.naturalWidth > 0};
+            return {identity:img?.src ?? '',
+                ready:!!img && img.complete && img.naturalWidth > 0 && removeCount === 1};
         });
         const buttons = [...root.querySelectorAll('[data-testid="tweetButton"]')].filter(visible);
         if (buttons.length !== 1) throw new Error('X 发帖按钮不可唯一确认');

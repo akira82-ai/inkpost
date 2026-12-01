@@ -99,7 +99,7 @@
 ## X channel
 
 - X uses a deterministic compose adapter without LLM configuration. Read [X adapter maintenance](../Sources/PublishKit/Services/Channels/XChannelAdapter.md) before changing it. Optional title is prepended to the first line; composed plain text is limited to 1899 user-visible characters by product decision, with at most four pasted images. Verify actual editor acceptance and stop before Post.
-- 从 X 主页点击 `/compose/post` 链接进入弹窗，定位弹窗内 textarea；每次清空正文和媒体卡片后原生粘贴，并校验文字、图片数量与顺序及发帖按钮可用状态，不自动发布。
+- 直接打开 X 的 `/compose/post` 撰写页，定位弹窗内的富文本编辑器。清理旧内容并确认焦点后原生粘贴，再核对文字、图片数量与顺序及发帖按钮可用状态。最终由用户手工发布。
 - Dispatch passes the title and body from the shared task snapshot after the common edge trim, preserving explicit HTML and ordered source assets in ChannelRequest. Dispatch does not generate HTML. Task-prepared PNG mappings stay separate from the request.
 
 ## Deterministic channel execution

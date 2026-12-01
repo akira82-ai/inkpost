@@ -4,7 +4,7 @@ import Foundation
 final class XChannelAdapter: ChannelAdapter {
     let platform: PlatformID = .x
     let capabilities = ChannelCapabilities(usesTitle: false, maximumImages: 4,
-        entryURL: "https://x.com/home", requiresTitle: false, maximumBodyCharacters: 1899)
+        entryURL: "https://x.com/compose/post", requiresTitle: false, maximumBodyCharacters: 1899)
     private var confirmedImages: [String] = []
     private var pendingImage = false
     private static let editor = "[role=\"dialog\"] [data-testid=\"tweetTextarea_0\"][contenteditable=\"true\"]"
@@ -31,9 +31,9 @@ final class XChannelAdapter: ChannelAdapter {
         let raw = try await context.bridge.run("""
             // x:open-editor
             const current = await page.url();
-            if (current !== 'https://x.com/compose/post' && current !== 'https://x.com/home') await page.goto('https://x.com/home');
+            if (current !== 'https://x.com/compose/post') await page.goto('https://x.com/compose/post');
             await page.waitForFunction(() => location.pathname.includes('/login') || location.pathname.includes('/flow/') ||
-                !!document.querySelector('\(Self.editor)') || !!document.querySelector('a[href="/compose/post"]'), undefined, {timeout:20000});
+                !!document.querySelector('\(Self.editor)'), undefined, {timeout:20000});
             const loginRequired = await page.evaluate(() => location.pathname.includes('/login') || location.pathname.includes('/flow/'));
             cliLog(JSON.stringify({ok:true,loginRequired}));
             """)
@@ -46,29 +46,18 @@ final class XChannelAdapter: ChannelAdapter {
         try context.advance(.openingEditor)
         _ = try await context.bridge.run("""
             // x:open-compose
-            const existing = await page.evaluate(() => document.querySelectorAll('\(Self.editor)').length);
-            if (existing === 0) {
-                await channelClick('a[href="/compose/post"]', {label:'打开 X 发帖窗口'});
-            }
             await page.waitForFunction(() => {
                 const editors = document.querySelectorAll('\(Self.editor)');
-                return editors.length === 1 && editors[0].checkVisibility();
-            }, undefined, {timeout:10000});
-            const empty = await page.evaluate(() => {
-                const editor = document.querySelector('\(Self.editor)');
-                if (editor.textContent.length) return false;
-                const placeholders = editor.closest('.DraftEditor-root')?.querySelectorAll('.public-DraftEditorPlaceholder-inner');
-                if (placeholders?.length !== 1 || placeholders[0].textContent !== '有什么新鲜事？' || !placeholders[0].checkVisibility())
-                    throw new Error('X 正文占位文字不可唯一确认');
-                return true;
-            });
-            // The placeholder is covered by the editable layer; click its associated editor.
-            if (empty) await channelClick('\(Self.editor)', {label:'点击 X 正文编辑区域'});
+                if (editors.length !== 1 || !editors[0].checkVisibility()) return false;
+                if (editors[0].textContent.length) return true;
+                const placeholders = editors[0].closest('.DraftEditor-root')?.querySelectorAll('.public-DraftEditorPlaceholder-inner');
+                return placeholders?.length === 1 && placeholders[0].textContent === '有什么新鲜事？' && placeholders[0].checkVisibility();
+            }, undefined, {timeout:20000});
             cliLog(JSON.stringify({ok:true}));
             """)
         let expected = expectedBody(for: request)
         var initial = try await read(context.bridge)
-        do {
+        if !initial.body.isEmpty || !initial.images.isEmpty {
             try context.advance(.fillingContent)
             _ = try await context.bridge.run("""
                 // x:clear-editor
@@ -77,7 +66,7 @@ final class XChannelAdapter: ChannelAdapter {
                     await page.waitForFunction(count => document.querySelectorAll('\(Self.attachments)').length === count,
                         \(initial.images.count) - index - 1, {timeout:10000});
                 }
-                await page.fill('\(Self.editor)', '');
+                if (\(!initial.body.isEmpty)) await page.fill('\(Self.editor)', '');
                 cliLog(JSON.stringify({ok:true}));
                 """)
             initial = try await read(context.bridge)
@@ -85,8 +74,8 @@ final class XChannelAdapter: ChannelAdapter {
                 throw ChannelFailure(code: .verificationFailed, stage: .fillingContent,
                     detail: "页面未清空，已停止填写", recovery: .inspectionRequired)
             }
-            confirmedImages = []; pendingImage = false
         }
+        confirmedImages = []; pendingImage = false
         try check(initial, expected: expected, allowEmpty: true)
         try validateImages(initial.images)
         try context.advance(.fillingContent)
@@ -189,8 +178,18 @@ final class XChannelAdapter: ChannelAdapter {
         return try JSONDecoder().decode(Result.self, from: Data(raw.utf8)).value
     }
     private static let ensureFocus = """
-        const focused = await page.evaluate(() => document.activeElement === document.querySelector('\(editor)'));
-        if (!focused) await page.focus('\(editor)');
+        const target = '\(editor)';
+        const hasFocus = selector => {
+            const field = document.querySelector(selector);
+            return !!field && (document.activeElement === field || field.contains(document.activeElement));
+        };
+        try {
+            await page.waitForFunction(hasFocus, target, {timeout:3000});
+        } catch (error) {
+            if (!String(error.message).includes('page.waitForFunction timed out')) throw error;
+            await page.focus(target);
+        }
+        await page.waitForFunction(hasFocus, target, {timeout:3000});
         """
     private static let readSource = """
         if (location.origin !== 'https://x.com' || location.pathname !== '/compose/post') throw new Error('X 已离开撰写页面');

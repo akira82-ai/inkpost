@@ -7,7 +7,7 @@ final class XChannelAdapter: ChannelAdapter {
         entryURL: "https://x.com/home", requiresTitle: false, maximumBodyCharacters: 1899)
     private var confirmedImages: [String] = []
     private var pendingImage = false
-    private static let editor = "[role=\"dialog\"] textarea"
+    private static let editor = "[role=\"dialog\"] [data-testid=\"tweetTextarea_0\"][contenteditable=\"true\"]"
     private static let attachments = "[role=\"dialog\"] [data-media-tile]"
 
     func expectedBody(for request: ChannelRequest) -> String {
@@ -54,6 +54,16 @@ final class XChannelAdapter: ChannelAdapter {
                 const editors = document.querySelectorAll('\(Self.editor)');
                 return editors.length === 1 && editors[0].checkVisibility();
             }, undefined, {timeout:10000});
+            const empty = await page.evaluate(() => {
+                const editor = document.querySelector('\(Self.editor)');
+                if (editor.textContent.length) return false;
+                const placeholders = editor.closest('.DraftEditor-root')?.querySelectorAll('.public-DraftEditorPlaceholder-inner');
+                if (placeholders?.length !== 1 || placeholders[0].textContent !== '有什么新鲜事？' || !placeholders[0].checkVisibility())
+                    throw new Error('X 正文占位文字不可唯一确认');
+                return true;
+            });
+            // The placeholder is covered by the editable layer; click its associated editor.
+            if (empty) await channelClick('\(Self.editor)', {label:'点击 X 正文编辑区域'});
             cliLog(JSON.stringify({ok:true}));
             """)
         let expected = expectedBody(for: request)
@@ -198,12 +208,14 @@ final class XChannelAdapter: ChannelAdapter {
             return {identity:tile.getAttribute('data-media-tile') + '|' + img.src,
                 ready:img.complete && img.naturalWidth > 0};
         });
-        const buttons = [...root.querySelectorAll('form button')].filter(button => visible(button) && /^(发帖|Post)$/.test(button.textContent.trim()));
+        const buttons = [...root.querySelectorAll('[data-testid="tweetButton"]')].filter(visible);
         if (buttons.length !== 1) throw new Error('X 发帖按钮不可唯一确认');
         const busy = [...root.querySelectorAll('[role="progressbar"], [aria-busy="true"]')].some(visible);
         const rejected = [...root.querySelectorAll('[role="alert"]')].some(el => visible(el) && el.textContent.length > 0) ||
             tiles.some(tile => [...tile.querySelectorAll('button[aria-label]')].some(button => visible(button) && /^(重试|Retry) /.test(button.getAttribute('aria-label'))));
-        return {body:editor.value, images, busy, rejected,
-            accepted:!buttons[0].disabled && buttons[0].getAttribute('aria-disabled') !== 'true' && editor.validity.valid};
+        const blocks = [...editor.querySelectorAll('[data-block="true"]')];
+        if (!blocks.length) throw new Error('X 正文结构变化，无法验证');
+        return {body:blocks.map(block => block.textContent).join('\\n'), images, busy, rejected,
+            accepted:!buttons[0].disabled && buttons[0].getAttribute('aria-disabled') !== 'true'};
         """
 }

@@ -134,6 +134,14 @@ private struct HistoryRow: View {
     @State private var fullHeight: CGFloat = 0
     @State private var previewHeight: CGFloat = 0
 
+    private var previewBody: String {
+        entry.body.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+    }
+
+    private var canExpand: Bool {
+        previewBody != entry.body || fullHeight > previewHeight + 1
+    }
+
     private static let timestamp: DateFormatter = {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
@@ -152,13 +160,14 @@ private struct HistoryRow: View {
             }.font(InkStyle.font(11)).foregroundStyle(InkStyle.muted)
 
             HStack(alignment: .top, spacing: 8) {
-                Text(entry.body)
-                    .font(InkStyle.font(14))
+                Text(expanded ? entry.body : previewBody)
+                    .font(InkStyle.font(12))
+                    .foregroundStyle(Color(hex: 0x70766A))
                     .lineLimit(expanded ? nil : 2)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
                     .onTapGesture {
-                        if fullHeight > previewHeight + 1 { expanded.toggle() }
+                        if canExpand { expanded.toggle() }
                     }
                     .background {
                         VStack(spacing: 0) {
@@ -166,7 +175,7 @@ private struct HistoryRow: View {
                             measurement(lineLimit: 2) { previewHeight = $0 }
                         }.hidden().accessibilityHidden(true)
                     }
-                if fullHeight > previewHeight + 1 {
+                if canExpand {
                     Button {
                         expanded.toggle()
                     } label: {
@@ -193,8 +202,8 @@ private struct HistoryRow: View {
     }
 
     private func measurement(lineLimit: Int?, update: @escaping (CGFloat) -> Void) -> some View {
-        Text(entry.body)
-            .font(InkStyle.font(14))
+        Text(lineLimit == nil ? entry.body : previewBody)
+            .font(InkStyle.font(12))
             .lineLimit(lineLimit)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)

@@ -24,6 +24,7 @@ struct ContentView: View {
                         Label(title, systemImage: icon).frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.horizontal, 12).padding(.vertical, 10)
                             .background(selection == title ? InkStyle.selected : .clear, in: RoundedRectangle(cornerRadius: 8))
+                            .contentShape(Rectangle())
                     }.buttonStyle(.plain).accessibilityAddTraits(selection == title ? .isSelected : [])
                 }
                 Spacer()

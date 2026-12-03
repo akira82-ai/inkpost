@@ -3,7 +3,7 @@ import PublishKit
 
 struct PublishFlowApp: App {
     @NSApplicationDelegateAdaptor(AppLifecycle.self) private var lifecycle
-    @State private var controller = DispatchController(service: DispatchService(), settings: DispatchSettings(), onCompletion: CompletionNoticePresentation.deliver)
+    @State private var controller = DispatchController(service: DispatchService(), settings: DispatchSettings(), saveHistory: true, onCompletion: CompletionNoticePresentation.deliver)
     @State private var presentation = TaskPresentation()
     @State private var updates = UpdateController()
     var body: some Scene {

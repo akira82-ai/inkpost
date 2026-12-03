@@ -5,6 +5,9 @@ import Observation
 @Observable
 public final class DispatchController {
     public let state: DispatchModel
+    @ObservationIgnored public let historyStore: DispatchHistoryStore?
+    public private(set) var historyError: String?
+    public private(set) var historyRevision = 0
     @ObservationIgnored private var runningTask: Task<Void, Never>?
     @ObservationIgnored private let service: any DispatchServicing
     @ObservationIgnored private let settings: DispatchSettings
@@ -18,7 +21,16 @@ public final class DispatchController {
     @ObservationIgnored private var generation = UUID()
     @ObservationIgnored private var queuedChannel: PlatformID?
 
-    public init(service: any DispatchServicing, settings: DispatchSettings, state: DispatchModel? = nil, onCompletion: @escaping @MainActor (DispatchCompletion) -> Void = { _ in }) {
+    public init(service: any DispatchServicing, settings: DispatchSettings, state: DispatchModel? = nil, saveHistory: Bool = false, onCompletion: @escaping @MainActor (DispatchCompletion) -> Void = { _ in }) {
+        if saveHistory {
+            do { historyStore = try DispatchHistoryStore() }
+            catch {
+                historyStore = nil
+                historyError = error.localizedDescription
+            }
+        } else {
+            historyStore = nil
+        }
         self.onCompletion = onCompletion
         self.state = state ?? DispatchModel()
         self.service = service
@@ -303,6 +315,17 @@ public final class DispatchController {
         generation = UUID()
         let token = generation
         state.taskID = token
+        if let historyStore {
+            do {
+                try historyStore.save(DispatchHistoryEntry(id: token, startedAt: Date(),
+                                                          body: state.markdown, channels: platforms))
+                historyRevision += 1
+                historyError = nil
+            } catch {
+                historyError = error.localizedDescription
+                log("发布历史保存失败：\(error.localizedDescription)")
+            }
+        }
         draftRequest = ChannelRequest(title: state.title.trimmingCharacters(in: .whitespacesAndNewlines),
                                       body: state.markdown.trimmingCharacters(in: .whitespacesAndNewlines),
                                       assets: state.assetPaths)

@@ -9,7 +9,7 @@ struct ContentView: View {
     var shortcuts: ShortcutController? = nil
     @State private var selection = "通用"
     @State private var dependency = EgoDependencyController()
-    private let pages = [("通用", "slider.horizontal.3"), ("AI 辅助", "sparkles"), ("软件更新", "arrow.triangle.2.circlepath")]
+    private let pages = [("通用", "slider.horizontal.3"), ("AI 辅助", "sparkles"), ("发布历史", "clock"), ("软件更新", "arrow.triangle.2.circlepath")]
 
     var body: some View {
         HStack(spacing: 0) {
@@ -45,7 +45,7 @@ struct ContentView: View {
             }.padding(16).frame(width: 174).background(Color(red: 0.95, green: 0.95, blue: 0.92))
             Divider()
             ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
+                LazyVStack(alignment: .leading, spacing: 20) {
                     Text(selection).font(.custom("Songti SC", size: 27))
                     switch selection {
                     case "通用":
@@ -62,6 +62,8 @@ struct ContentView: View {
                         }.settingsGroup()
                     case "AI 辅助":
                         AISettingsView().settingsGroup()
+                    case "发布历史":
+                        DispatchHistoryView(controller: controller)
                     default:
                         if let updates { SoftwareUpdateSettings(controller: updates, model: updates.state) }
                         VStack(spacing: 0) {

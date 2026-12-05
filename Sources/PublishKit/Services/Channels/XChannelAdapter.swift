@@ -29,33 +29,70 @@ final class XChannelAdapter: ChannelAdapter {
         try validate(request)
         let uploadPaths = try context.uploadPaths(for: request)
         try context.advance(.openingEditor)
-        let raw = try await context.bridge.run("""
-            // x:open-editor
-            const current = await page.url();
-            if (current !== 'https://x.com/compose/post') await page.goto('https://x.com/compose/post');
-            await page.waitForFunction(() => location.pathname.includes('/login') || location.pathname.includes('/flow/') ||
-                !!document.querySelector('\(Self.editor)'), undefined, {timeout:20000});
-            const loginRequired = await page.evaluate(() => location.pathname.includes('/login') || location.pathname.includes('/flow/'));
-            cliLog(JSON.stringify({ok:true,loginRequired}));
-            """)
-        struct Opening: Decodable { let loginRequired: Bool }
+        struct Opening: Decodable {
+            let loginRequired: Bool?
+            let verificationRequired: Bool?
+            let elapsedMs: Int
+        }
+        let navigationStart = Date()
+        let raw: String
+        do {
+            raw = try await context.bridge.run("""
+                // x:open-editor
+                const start = Date.now();
+                const current = await page.url();
+                if (current !== 'https://x.com/compose/post')
+                    await page.goto('https://x.com/compose/post', {waitUntil:'commit', timeout:30000});
+                cliLog(JSON.stringify({ok:true,elapsedMs:Date.now()-start}));
+                """)
+        } catch {
+            if error is CancellationError || Task.isCancelled { throw CancellationError() }
+            context.diagnostic("X navigation failed after \(Int(Date().timeIntervalSince(navigationStart) * 1000)) ms: \(error.localizedDescription)")
+            throw ChannelFailure(code: .editorUnavailable, stage: .openingEditor,
+                detail: "X 页面未能打开，请检查网络后重试 X。\(error.localizedDescription)", recovery: .retryAllowed)
+        }
+        let navigation = try JSONDecoder().decode(Opening.self, from: Data(raw.utf8))
+        context.diagnostic("X navigation committed in \(navigation.elapsedMs) ms")
         try context.advance(.checkingLogin)
-        if try JSONDecoder().decode(Opening.self, from: Data(raw.utf8)).loginRequired {
+        try context.advance(.openingEditor)
+        let readyStart = Date()
+        let readyRaw: String
+        do {
+            readyRaw = try await context.bridge.run("""
+                // x:open-compose
+                const start = Date.now();
+                await page.waitForFunction(() => {
+                    if (location.origin === 'https://x.com' && /^\\/(?:login(?:\\/|$)|i\\/flow\\/)/.test(location.pathname)) return true;
+                    const editors = document.querySelectorAll('\(Self.editor)');
+                    return location.origin === 'https://x.com' && location.pathname === '/compose/post' &&
+                        editors.length === 1 && editors[0].checkVisibility({checkOpacity:true, checkVisibilityCSS:true}) &&
+                        editors[0].isContentEditable && editors[0].getAttribute('aria-disabled') !== 'true' &&
+                        [...editors[0].closest('[role="dialog"]').querySelectorAll('[data-testid="tweetButton"]')]
+                            .filter(button => button.checkVisibility()).length === 1;
+                }, undefined, {timeout:30000});
+                const state = await page.evaluate(() => ({
+                    loginRequired: /^\\/(?:login(?:\\/|$)|i\\/flow\\/login(?:\\/|$))/.test(location.pathname),
+                    verificationRequired: location.pathname.startsWith('/i/flow/') &&
+                        !/^\\/i\\/flow\\/login(?:\\/|$)/.test(location.pathname)
+                }));
+                cliLog(JSON.stringify({ok:true,...state,elapsedMs:Date.now()-start}));
+                """)
+        } catch {
+            if error is CancellationError || Task.isCancelled { throw CancellationError() }
+            context.diagnostic("X editor readiness failed after \(Int(Date().timeIntervalSince(readyStart) * 1000)) ms: \(error.localizedDescription)")
+            throw ChannelFailure(code: .editorUnavailable, stage: .openingEditor,
+                detail: "X 编辑器尚未就绪，请稍后重试 X。\(error.localizedDescription)", recovery: .retryAllowed)
+        }
+        let ready = try JSONDecoder().decode(Opening.self, from: Data(readyRaw.utf8))
+        context.diagnostic("X editor readiness finished in \(ready.elapsedMs) ms; writing has not started")
+        if ready.loginRequired == true {
             return .waitingForUser(.init(code: .loginRequired, stage: .checkingLogin,
                 detail: "请登录 X 后继续此渠道", recovery: .loginRequired))
         }
-        try context.advance(.openingEditor)
-        _ = try await context.bridge.run("""
-            // x:open-compose
-            await page.waitForFunction(() => {
-                const editors = document.querySelectorAll('\(Self.editor)');
-                if (editors.length !== 1 || !editors[0].checkVisibility()) return false;
-                if (editors[0].textContent.length) return true;
-                const placeholders = editors[0].closest('.DraftEditor-root')?.querySelectorAll('.public-DraftEditorPlaceholder-inner');
-                return placeholders?.length === 1 && placeholders[0].textContent === '有什么新鲜事？' && placeholders[0].checkVisibility();
-            }, undefined, {timeout:20000});
-            cliLog(JSON.stringify({ok:true}));
-            """)
+        if ready.verificationRequired == true {
+            return .waitingForUser(.init(code: .editorUnavailable, stage: .checkingLogin,
+                detail: "X 需要完成验证，请前往页面处理后继续", recovery: .inspectionRequired))
+        }
         let expected = expectedBody(for: request)
         var initial = try await read(context.bridge)
         if !initial.body.isEmpty || !initial.images.isEmpty {

@@ -2,7 +2,7 @@
 
 ## Input and execution
 
-- Deterministic adapter; no model or API key. Open `https://x.com/compose/post` directly. Wait for the dialog editor and its visible `有什么新鲜事？` placeholder when empty; reuse an existing populated composer for the established reset flow. No homepage entry click.
+- Deterministic adapter; no model or API key. Open `https://x.com/compose/post` directly. Wait up to 30 seconds for navigation commit, then up to 30 seconds for a unique visible editable dialog editor and its visible Post control, independently of placeholder language; reuse an existing populated composer for the established reset flow. No homepage entry click.
 - Receive all fields. Compose optional title + one newline + body. Preserve body whitespace, line breaks and emoji as plain text; HTML is unused.
 - The user-specified product limit is 1899 Swift String.count characters for the entire composed text and at most four images. This is not a claim about universal X account limits. Honor visible rejection and require exactly one visible `[data-testid="tweetButton"]` to be enabled before success, without clicking it.
 - Body is mandatory; title and images are optional. Reject excess before writing, never truncate or select an image subset.
@@ -40,3 +40,5 @@ Text paste uses `ClipboardPasteService.withTextPaste(text)` to write plain text 
 - 2026-12-01 follow-up: opt-in `INKPOST_X_FULL_SMOKE=1` with `INKPOST_X_VERIFY_SPACE` and `INKPOST_X_VERIFY_PAGE` runs the complete real adapter against a dedicated fresh managed Page with generated two-image assets, logs stages, and stops before Post. Direct navigation, body paste, both uploads, attachment reveal and final exact readback passed. This does not identify a previous failure whose page and in-memory diagnostics are no longer available; failed/cancelled UI states currently share the generic “其他问题” presentation.
 
 - 2026-12-01 PNG-processing race reproduced with the user's existing image preview in a disposable test Page: execute failed during uploadingAssets with `X 附件结构变化或存在非图片附件`, although the image appeared afterward. A DOM observer recorded card states `1 img/1 remove → no card → 0 img/1 remove → 1 img/1 remove`. A media card with no img yet (or a remove control not yet attached) is now explicitly not ready, so the existing upload wait can observe completion. Multiple images per card, video, or duplicate remove controls remain errors. Final verification still requires all images loaded and exactly one remove control per card; no success is inferred from a placeholder.
+
+- #83: navigation and editor readiness have separate diagnostics and recoverable failures. Login routes request login; other /i/flow/ routes request inspection. Existing focus verification and write-result protections apply after readiness. Each bridge invocation retains its 120-second process guard.

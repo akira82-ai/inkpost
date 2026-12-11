@@ -11,6 +11,32 @@ import Observation
     public var directions = ""
     public var expanded = ""
     public var polished = ""
+    public var reviewing: Bool { step == .expanded || step == .polished }
+    public var review: WritingReview { WritingReview(original: target, proposed: step == .polished ? polished : expanded) }
+    private var restoredExpansion = Set<Int>()
+    private var restoredPolish = Set<Int>()
+    public var restored: Set<Int> { step == .polished ? restoredPolish : restoredExpansion }
+    public var reviewedText: String { review.text(restoring: restored) }
+    public var contextBefore: String { selection.map { String(original[..<$0.lowerBound]) } ?? "" }
+    public var contextAfter: String { selection.map { String(original[$0.upperBound...]) } ?? "" }
+
+    public func restore(_ id: Int, enabled: Bool) {
+        if step == .polished {
+            if enabled { restoredPolish.insert(id) } else { restoredPolish.remove(id) }
+        } else {
+            if enabled { restoredExpansion.insert(id) } else { restoredExpansion.remove(id) }
+        }
+    }
+
+    public func editReview(_ text: String) {
+        if step == .polished { polished = text; restoredPolish = [] }
+        else { expanded = text; restoredExpansion = [] }
+    }
+
+    public func evidence(for part: WritingReview.Part) -> [Source] {
+        sources.filter { selected.contains($0.id) && part.after.contains($0.id.absoluteString) }
+    }
+
     public var selected = Set<URL>()
     var hits: [WritingService.Hit] = []
     public var sources: [Source] {
@@ -39,6 +65,7 @@ import Observation
     public func start(body: String, range: NSRange) {
         cancel()
         step = .directions
+        restoredExpansion = []; restoredPolish = []
         directions = ""; hits = []; selected = []; expanded = ""; polished = ""; target = ""
         original = body
         selection = range.length > 0 ? Range(range, in: body) : nil
@@ -92,11 +119,11 @@ import Observation
     }
 
     public func polish() {
-        let input = input().merging(["当前扩写稿": expanded]) { _, new in new }
+        let input = input().merging(["当前扩写稿": reviewedText]) { _, new in new }
         run { service in
             let text = try await service.generate("polish", input: input)
             try Task.checkCancellation()
-            self.polished = text; self.step = .polished
+            self.polished = text; self.restoredPolish = []; self.step = .polished
         }
     }
 
@@ -109,14 +136,14 @@ import Observation
 
     public func adopt(into body: String) -> String? {
         guard body.utf8.elementsEqual(original.utf8) else { error = "原稿已变化，请重新发起。"; return nil }
-        let text = step == .polished ? polished : expanded
+        let text = reviewedText
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
         let result = selection.map { original.replacingCharacters(in: $0, with: text) } ?? text
         undoPair = (before: body, after: result)
         return result
     }
 
-    public func canUndo(_ body: String) -> Bool { undoPair?.after == body }
+    public func canUndo(_ body: String) -> Bool { undoPair.map { $0.after.utf8.elementsEqual(body.utf8) } ?? false }
     public func undo(_ body: String) -> String? {
         guard canUndo(body) else { return nil }
         defer { undoPair = nil }

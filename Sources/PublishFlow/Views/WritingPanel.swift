@@ -3,7 +3,6 @@ import SwiftUI
 
 struct WritingPanel: View {
     @Bindable var writing: WritingController
-    let adopt: () -> Void
     @Environment(\.dismiss) private var dismiss
 
     private var heading: String {
@@ -44,15 +43,18 @@ struct WritingPanel: View {
                                         Link(source.id.host ?? source.title, destination: source.id)
                                         Spacer()
                                         if source.read { Text("已读取原文").foregroundStyle(.secondary) }
-                                        else { Button("读取原文") { writing.read(source.id) } }
+                                        else {
+                                            Text("搜索摘要").foregroundStyle(.secondary)
+                                            Button("读取原文") { writing.read(source.id) }
+                                        }
                                     }.font(.caption)
                                 }
                                 Divider()
                             }
                         }
                     }
-                case .expanded: TextEditor(text: $writing.expanded).accessibilityLabel("扩写稿")
-                case .polished: TextEditor(text: $writing.polished).accessibilityLabel("润色稿")
+                case .expanded: EmptyView()
+                case .polished: EmptyView()
                 }
             }.frame(minHeight: 220).disabled(writing.busy)
             if let error = writing.error { Text(error).foregroundStyle(.secondary) }
@@ -72,13 +74,7 @@ struct WritingPanel: View {
             Button("返回", action: writing.back)
             Button("生成扩写稿", action: writing.expand).buttonStyle(.borderedProminent)
                 .disabled(writing.selected.isEmpty)
-        case .expanded:
-            Button(writing.whole ? "替换全文" : "替换选区", action: adopt)
-            Button("继续润色", action: writing.polish).buttonStyle(.borderedProminent)
-                .disabled(writing.expanded.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-        case .polished:
-            Button("返回扩写稿", action: writing.back)
-            Button(writing.whole ? "替换全文" : "替换选区", action: adopt).buttonStyle(.borderedProminent)
+        case .expanded, .polished: EmptyView()
         }
     }
 }

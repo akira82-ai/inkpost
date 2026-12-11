@@ -126,6 +126,8 @@ struct ComposerFields: View {
     @State private var confirmClear = false
     @FocusState private var titleFocused: Bool
     private var editable: Bool { model.overallPhase == .pending }
+    private var reviewingWriting: Bool { writing.reviewing && writingActive }
+    @State private var writingActive = false
     private var hasBody: Bool { !model.markdown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     var body: some View {
         VStack(spacing: 0) {
@@ -140,10 +142,14 @@ struct ComposerFields: View {
             ComposerLine()
             VStack(alignment: .leading, spacing: 4) {
                 ZStack(alignment: .topLeading) {
-                    PasteEditor(text: $model.markdown, enabled: editable, onImages: onImages,
-                                onFiles: onFiles, focusRequest: bodyFocusRequest, selection: bodySelection,
-                                onSelection: { writingRange = $0 })
-                    if model.markdown.isEmpty {
+                    if reviewingWriting {
+                        WritingInlineReview(writing: writing)
+                    } else {
+                        PasteEditor(text: $model.markdown, enabled: editable, onImages: onImages,
+                                    onFiles: onFiles, focusRequest: bodyFocusRequest, selection: bodySelection,
+                                    onSelection: { writingRange = $0 })
+                    }
+                    if model.markdown.isEmpty && !reviewingWriting {
                         Text("写点什么…").font(.system(size: 13)).foregroundStyle(.secondary)
                             .padding(.top, 8).allowsHitTesting(false).accessibilityHidden(true)
                     }
@@ -162,15 +168,19 @@ struct ComposerFields: View {
             ComposerLine()
                 .anchorPreference(key: DraftToolbarAnchors.self, value: .bounds) { DraftToolbarAnchors(line: $0) }
             HStack(spacing: 6) {
-                tools
-                Spacer(minLength: 0)
-                if model.overallPhase == .needLogin {
-                    Button("跳过", action: controller.skipWaitingLogins)
-                        .disabled(model.isHandingOff || model.isSettling)
-                } else if model.overallPhase == .preparing {
-                    Button("停止", action: controller.cancel)
+                if reviewingWriting {
+                    WritingReviewActions(writing: writing, adopt: adoptWriting, cancel: endWriting)
+                } else {
+                    tools
+                    Spacer(minLength: 0)
+                    if model.overallPhase == .needLogin {
+                        Button("跳过", action: controller.skipWaitingLogins)
+                            .disabled(model.isHandingOff || model.isSettling)
+                    } else if model.overallPhase == .preparing {
+                        Button("停止", action: controller.cancel)
+                    }
+                    DispatchAction(model: model, controller: controller)
                 }
-                DispatchAction(model: model, controller: controller)
             }.padding(.horizontal, 11).padding(.vertical, 8)
         }
             .overlayPreferenceValue(DraftToolbarAnchors.self) { anchors in
@@ -195,19 +205,36 @@ struct ComposerFields: View {
             .onChange(of: model.title) { topics.cancel(); titles.cancel(); proofreading.draftChanged(model) }
             .onChange(of: model.selectedPlatforms) { topics.cancel(); titles.cancel() }
             .onChange(of: editable) { topics.cancel(); titles.cancel(); layout.cancel(); proofreading.reset() }
-            .sheet(isPresented: $writingPresented, onDismiss: { writing.cancel() }) {
-                WritingPanel(writing: writing) {
-                    guard editable, let body = writing.adopt(into: model.markdown) else { return }
-                    model.markdown = body
-                    writingPresented = false
-                }
+            .sheet(isPresented: $writingPresented, onDismiss: {
+                if !writing.reviewing { endWriting() }
+            }) {
+                WritingPanel(writing: writing)
             }
-            .onDisappear { writing.cancel(); topics.cancel(); titles.cancel(); layout.cancel(); proofreading.reset() }
+            .onChange(of: writing.reviewing) { _, reviewing in
+                if reviewing { writingPresented = false }
+            }
+            .onChange(of: editable) { _, value in
+                if !value { endWriting() }
+            }
+            .onDisappear { endWriting(); topics.cancel(); titles.cancel(); layout.cancel(); proofreading.reset() }
+    }
+
+    private func endWriting() {
+        writingActive = false
+        writingPresented = false
+        writing.cancel()
+    }
+
+    private func adoptWriting() {
+        guard editable, let body = writing.adopt(into: model.markdown) else { return }
+        model.markdown = body
+        endWriting()
     }
 
     var tools: some View {
         HStack(spacing: 2) {
             DraftTool(title: "AI 扩写", symbol: "sparkles") {
+                writingActive = true
                 writing.start(body: model.markdown, range: writingRange)
                 writingPresented = true
             }.disabled(!editable || !hasBody)

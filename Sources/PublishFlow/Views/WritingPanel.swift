@@ -3,80 +3,112 @@ import SwiftUI
 
 struct WritingPanel: View {
     @Bindable var writing: WritingController
-    @Environment(\.dismiss) private var dismiss
+    let contentHeight: CGFloat
+    let adopt: () -> Void
+    let cancel: () -> Void
     @State private var inspectedURL: URL?
-    @State private var progress = "正在整理检索方向…"
+    @State private var pendingReplacement: WritingController.Operation?
 
-    private var choosingMaterials: Bool { writing.step == .materials }
-    private var directionRows: [String] {
-        let lines = writing.directions.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).map(String.init)
-        return lines + Array(repeating: "", count: max(0, 3 - lines.count))
+    private var stepTitle: String {
+        switch writing.step {
+        case .directions: "检索方向"
+        case .materials: "选择材料"
+        case .expanded: "扩写稿"
+        case .polished: "润色稿"
+        }
     }
+
+    private var retryOperation: WritingController.Operation {
+        if let failed = writing.failedOperation { return failed }
+        switch writing.step {
+        case .directions: return .directions
+        case .materials: return .search
+        case .expanded: return .expand
+        case .polished: return .polish
+        }
+    }
+
     private var inspected: WritingController.Source? {
         writing.sources.first { $0.id == inspectedURL } ?? writing.sources.first
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text(choosingMaterials ? "选择材料" : "检索方向").font(.headline)
+                Text(stepTitle).font(.headline)
                 Spacer()
+                if writing.busy {
+                    ProgressView().controlSize(.small).accessibilityHidden(true)
+                    Text(writing.operation?.progress ?? "处理中…").font(.caption)
+                }
                 Text(writing.whole ? "整篇正文" : "选区").foregroundStyle(.secondary)
             }
-            Divider()
             Group {
-                if writing.busy {
-                    VStack(spacing: 10) {
-                        ProgressView().controlSize(.small).accessibilityHidden(true)
-                        Text(progress).foregroundStyle(.secondary)
-                    }.frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else {
-                    switch writing.step {
-                    case .directions: directions
-                    case .materials: materials
-                    case .expanded, .polished: Color.clear
-                    }
+                switch writing.step {
+                case .directions: directions
+                case .materials: ScrollView { materials }
+                case .expanded, .polished: WritingInlineReview(writing: writing)
                 }
-            }.frame(height: 252)
+            }.frame(height: contentHeight).disabled(writing.busy)
             if let error = writing.error { Text(error).font(.caption).foregroundStyle(.secondary) }
+            if writing.budget <= 0 {
+                Text("选区外正文已用完 1000 字额度，请缩短正文或改用全文扩写。").font(.caption)
+            }
             Divider()
             HStack {
-                Button("取消") { writing.cancel(); dismiss() }
+                Button("取消", action: cancel)
                     .buttonStyle(.borderless).keyboardShortcut(.cancelAction)
                 Spacer()
-                if !writing.busy { actions }
+                if let operation = pendingReplacement {
+                    Text("替换手改试稿？").font(.caption)
+                    Button("保留") { pendingReplacement = nil }.buttonStyle(.borderless)
+                    Button("确认") { pendingReplacement = nil; writing.retry(operation) }
+                        .buttonStyle(.borderedProminent)
+                } else if !writing.busy {
+                    if writing.step != .directions {
+                        Button("返回", action: writing.back).buttonStyle(.borderless)
+                    }
+                    Button("重试") { request(retryOperation) }
+                        .buttonStyle(.borderless)
+                        .disabled(writing.target.isEmpty || (retryOperation == .search && writing.queries.isEmpty))
+                    actions
+                }
             }
-        }.padding(18).frame(width: 520)
+        }.padding(12)
+    }
+
+    private func request(_ operation: WritingController.Operation) {
+        if writing.wouldReplaceEdits(operation) { pendingReplacement = operation }
+        else { writing.retry(operation) }
     }
 
     private var directions: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            DisclosureGroup("查看原文") {
-                ScrollView {
-                    Text(writing.target).frame(maxWidth: .infinity, alignment: .leading)
-                        .textSelection(.enabled)
-                }.frame(maxHeight: 75)
-            }.font(.callout)
-            ForEach(directionRows.indices, id: \.self) { index in
-                HStack(spacing: 8) {
-                    Text("\(index + 1)").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-                    TextField("检索方向 \(index + 1)", text: Binding(
-                        get: { directionRows[index] },
-                        set: { value in
-                            var rows = directionRows
-                            rows[index] = value
-                            writing.directions = rows.joined(separator: "\n")
-                        }
-                    )).textFieldStyle(.roundedBorder)
-                        .accessibilityLabel("检索方向 \(index + 1)")
+        ScrollView {
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(writing.directions.indices, id: \.self) { index in
+                    HStack(spacing: 8) {
+                        Toggle("搜索方向 \(index + 1)", isOn: Binding(
+                            get: { writing.enabledDirections.contains(index) },
+                            set: {
+                                if $0 { writing.enabledDirections.insert(index) }
+                                else { writing.enabledDirections.remove(index) }
+                            }
+                        )).toggleStyle(.checkbox).labelsHidden()
+                        TextField("检索方向 \(index + 1)", text: Binding(
+                            get: { writing.directions[index] },
+                            set: { writing.editDirection(index, text: $0) }
+                        )).textFieldStyle(.roundedBorder)
+                    }
                 }
             }
-            Spacer(minLength: 0)
         }
     }
 
     private var materials: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 6) {
+            if writing.sources.isEmpty {
+                Text("没有找到合适的材料").foregroundStyle(.secondary)
+            }
             ScrollView {
                 VStack(spacing: 2) {
                     ForEach(writing.sources) { source in
@@ -98,12 +130,12 @@ struct WritingPanel: View {
                                     .contentShape(Rectangle())
                             }.buttonStyle(.plain)
                                 .accessibilityAddTraits(inspected?.id == source.id ? .isSelected : [])
-                        }.padding(.horizontal, 8).padding(.vertical, 5)
+                        }.padding(.horizontal, 8).frame(height: 34)
                             .background(inspected?.id == source.id ? Color.accentColor.opacity(0.09) : .clear,
                                         in: RoundedRectangle(cornerRadius: 6))
                     }
                 }
-            }
+            }.frame(height: 106)
             if let source = inspected {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
@@ -112,15 +144,14 @@ struct WritingPanel: View {
                         Link("打开来源", destination: source.id)
                         if !source.read {
                             Button("读取原文") {
-                                progress = "正在读取原文…"
                                 writing.read(source.id)
                             }.buttonStyle(.borderless)
                         }
                     }.font(.caption)
                     ScrollView {
-                        Text(source.excerpt).font(.callout).textSelection(.enabled)
+                        Text(source.excerpt).font(.system(size: 12)).lineSpacing(2).textSelection(.enabled)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                    }.frame(height: 57)
+                    }.frame(height: 92)
                 }.padding(9).background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
             }
         }
@@ -129,19 +160,20 @@ struct WritingPanel: View {
     @ViewBuilder private var actions: some View {
         switch writing.step {
         case .directions:
-            Button("开始搜索") {
-                inspectedURL = nil
-                progress = "正在检索…"
-                writing.search()
-            }.buttonStyle(.borderedProminent)
-                .disabled(directionRows.allSatisfy { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })
+            Button("开始搜索") { request(.search) }
+                .buttonStyle(.borderedProminent).disabled(writing.queries.isEmpty)
         case .materials:
-            Button("返回", action: writing.back).buttonStyle(.borderless)
-            Button("生成扩写稿") {
-                progress = "正在扩写…"
-                writing.expand()
-            }.buttonStyle(.borderedProminent).disabled(writing.selected.isEmpty)
-        case .expanded, .polished: EmptyView()
+            Button(writing.selected.isEmpty ? "不使用材料，直接扩写" : "生成扩写稿") { request(.expand) }
+                .buttonStyle(.borderedProminent).disabled(writing.budget <= 0)
+        case .expanded, .polished:
+            let label = writing.whole ? "替换全文" : "替换选区"
+            if writing.step == .polished {
+                Button(label, action: adopt).buttonStyle(.borderedProminent).disabled(!writing.canAdopt)
+            } else {
+                Button(label, action: adopt).buttonStyle(.bordered).disabled(!writing.canAdopt)
+                Button("继续润色") { request(.polish) }.buttonStyle(.borderedProminent)
+                    .disabled(writing.reviewedText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
         }
     }
 }

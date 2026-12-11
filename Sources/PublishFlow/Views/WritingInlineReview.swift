@@ -9,7 +9,10 @@ struct WritingInlineReview: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text(writing.step == .polished ? "润色稿" : "扩写稿").font(.caption.weight(.semibold))
+                let excess = writing.resultLength - WritingController.maximumBodyLength
+                Text("替换后 \(writing.resultLength) / 1000 字" + (excess > 0 ? " · 超出 \(excess) 字" : ""))
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(excess > 0 ? Color.red : Color.secondary)
                 Spacer()
                 Button(editing ? "预览改动" : "编辑试稿") {
                     active = nil
@@ -34,7 +37,6 @@ struct WritingInlineReview: View {
                     }
                 }
             }
-            if let error = writing.error { Text(error).font(.caption).foregroundStyle(.secondary) }
         }
         .padding(.vertical, 5)
         .onChange(of: writing.step) { _, _ in active = nil; editing = false }
@@ -96,27 +98,5 @@ struct WritingInlineReview: View {
         .font(.caption)
         .padding(9)
         .background(.quaternary, in: RoundedRectangle(cornerRadius: 7))
-    }
-}
-
-struct WritingReviewActions: View {
-    let writing: WritingController
-    let adopt: () -> Void
-    let cancel: () -> Void
-
-    var body: some View {
-        Button("取消", action: cancel).keyboardShortcut(.cancelAction)
-        Spacer()
-        if writing.busy {
-            ProgressView().controlSize(.small).accessibilityLabel("正在润色")
-        } else {
-            if writing.step == .polished { Button("返回扩写稿", action: writing.back) }
-            Button(writing.whole ? "替换全文" : "替换选区", action: adopt)
-                .disabled(writing.reviewedText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            if writing.step == .expanded {
-                Button("继续润色", action: writing.polish).buttonStyle(.borderedProminent)
-                    .disabled(writing.reviewedText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            }
-        }
     }
 }

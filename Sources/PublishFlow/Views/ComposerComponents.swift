@@ -118,7 +118,11 @@ struct ComposerFields: View {
     @State private var titles = TitleController()
     @State private var layout = LayoutController()
     @State private var writing = WritingController()
-    @State private var writingPresented = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    var mainWindow: NSWindow? = nil
+    @State private var writingContentHeight: CGFloat = 240
+    @State private var composerHeight: CGFloat = 0
+    @State private var writingAnchor: (frame: NSRect, composerHeight: CGFloat)?
     @State private var writingRange = NSRange(location: 0, length: 0)
     @State private var proofreading = ProofreadingController()
     @State private var expandedSuggestions = false
@@ -126,7 +130,6 @@ struct ComposerFields: View {
     @State private var confirmClear = false
     @FocusState private var titleFocused: Bool
     private var editable: Bool { model.overallPhase == .pending }
-    private var reviewingWriting: Bool { writing.reviewing && writingActive }
     @State private var writingActive = false
     private var hasBody: Bool { !model.markdown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     var body: some View {
@@ -142,22 +145,18 @@ struct ComposerFields: View {
             ComposerLine()
             VStack(alignment: .leading, spacing: 4) {
                 ZStack(alignment: .topLeading) {
-                    if reviewingWriting {
-                        WritingInlineReview(writing: writing)
-                    } else {
-                        PasteEditor(text: $model.markdown, enabled: editable, onImages: onImages,
-                                    onFiles: onFiles, focusRequest: bodyFocusRequest, selection: bodySelection,
-                                    onSelection: { writingRange = $0 })
-                    }
-                    if model.markdown.isEmpty && !reviewingWriting {
+                    PasteEditor(text: $model.markdown, enabled: editable && !writingActive, onImages: onImages,
+                                onFiles: onFiles, focusRequest: bodyFocusRequest, selection: bodySelection,
+                                onSelection: { writingRange = $0 })
+                    if model.markdown.isEmpty {
                         Text("写点什么…").font(.system(size: 13)).foregroundStyle(.secondary)
                             .padding(.top, 8).allowsHitTesting(false).accessibilityHidden(true)
                     }
                 }.frame(height: 217)
-                if editable, let message = proofreading.message ?? layout.message ?? topics.message ?? titles.message {
+                if editable && !writingActive, let message = proofreading.message ?? layout.message ?? topics.message ?? titles.message {
                     Text(message).font(.caption)
                 }
-                if editable && !proofreading.suggestions.isEmpty { proofreadingResults }
+                if editable && !writingActive && !proofreading.suggestions.isEmpty { proofreadingResults }
             }.padding(.horizontal, 14).padding(.top, 8)
             HStack(alignment: .bottom, spacing: 8) {
                 AttachmentStrip(model: model, controller: controller)
@@ -168,21 +167,36 @@ struct ComposerFields: View {
             ComposerLine()
                 .anchorPreference(key: DraftToolbarAnchors.self, value: .bounds) { DraftToolbarAnchors(line: $0) }
             HStack(spacing: 6) {
-                if reviewingWriting {
-                    WritingReviewActions(writing: writing, adopt: adoptWriting, cancel: endWriting)
-                } else {
-                    tools
-                    Spacer(minLength: 0)
-                    if model.overallPhase == .needLogin {
-                        Button("跳过", action: controller.skipWaitingLogins)
-                            .disabled(model.isHandingOff || model.isSettling)
-                    } else if model.overallPhase == .preparing {
-                        Button("停止", action: controller.cancel)
-                    }
-                    DispatchAction(model: model, controller: controller)
+                tools
+                Spacer(minLength: 0)
+                if model.overallPhase == .needLogin {
+                    Button("跳过", action: controller.skipWaitingLogins)
+                        .disabled(model.isHandingOff || model.isSettling)
+                } else if model.overallPhase == .preparing {
+                    Button("停止", action: controller.cancel)
                 }
-            }.padding(.horizontal, 11).padding(.vertical, 8)
+                DispatchAction(model: model, controller: controller)
+            }.padding(.horizontal, 11).padding(.vertical, 8).disabled(writingActive)
+            if writingActive {
+                ComposerLine()
+                WritingPanel(writing: writing, contentHeight: writingContentHeight,
+                             adopt: adoptWriting, cancel: endWriting)
+                    .transition(reduceMotion ? .identity : .opacity)
+            }
         }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                composerHeight = height
+                guard let anchor = writingAnchor, let window = mainWindow,
+                      let screen = window.screen else { return }
+                let visible = screen.visibleFrame
+                let newHeight = min(anchor.frame.height + height - anchor.composerHeight, visible.height - 16)
+                let top = min(anchor.frame.maxY, visible.maxY - 8)
+                var frame = window.frame
+                frame.size.height = newHeight
+                frame.origin.y = max(visible.minY + 8, top - newHeight)
+                if frame != window.frame { window.setFrame(frame, display: true) }
+                if !writingActive { writingAnchor = nil }
+            }
             .overlayPreferenceValue(DraftToolbarAnchors.self) { anchors in
                 if let line = anchors.line,
                    let hint = anchors.hints.first(where: \.hovering) ?? anchors.hints.first {
@@ -205,14 +219,6 @@ struct ComposerFields: View {
             .onChange(of: model.title) { topics.cancel(); titles.cancel(); proofreading.draftChanged(model) }
             .onChange(of: model.selectedPlatforms) { topics.cancel(); titles.cancel() }
             .onChange(of: editable) { topics.cancel(); titles.cancel(); layout.cancel(); proofreading.reset() }
-            .sheet(isPresented: $writingPresented, onDismiss: {
-                if !writing.reviewing { endWriting() }
-            }) {
-                WritingPanel(writing: writing)
-            }
-            .onChange(of: writing.reviewing) { _, reviewing in
-                if reviewing { writingPresented = false }
-            }
             .onChange(of: editable) { _, value in
                 if !value { endWriting() }
             }
@@ -220,8 +226,7 @@ struct ComposerFields: View {
     }
 
     private func endWriting() {
-        writingActive = false
-        writingPresented = false
+        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.18)) { writingActive = false }
         writing.cancel()
     }
 
@@ -235,9 +240,13 @@ struct ComposerFields: View {
     var tools: some View {
         HStack(spacing: 2) {
             DraftTool(title: "AI 扩写", symbol: "sparkles") {
-                writingActive = true
+                layout.cancel(); proofreading.reset(); bodySelection = nil
+                if let window = mainWindow, let screen = window.screen {
+                    writingAnchor = (window.frame, composerHeight)
+                    writingContentHeight = min(240, max(120, screen.visibleFrame.height - window.frame.height - 120))
+                }
                 writing.start(body: model.markdown, range: writingRange)
-                writingPresented = true
+                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.18)) { writingActive = true }
             }.disabled(!editable || !hasBody)
             if editable && writing.canUndo(model.markdown) {
                 DraftTool(title: "撤销 AI 替换", symbol: "arrow.uturn.backward") {
@@ -378,6 +387,7 @@ struct PasteEditor: NSViewRepresentable {
         context.coordinator.parent = self
         guard let editor = scroll.documentView as? ImagePasteTextView else { return }
         if editor.string != text { editor.string = text }
+        editor.isSelectable = true
         editor.isEditable = enabled; editor.onImages = onImages; editor.onFiles = onFiles
         editor.needsLayout = true
         if enabled, let focusRequest, context.coordinator.lastFocusRequest != focusRequest {

@@ -90,7 +90,8 @@ struct CompactView: View {
                 ChannelGrid(model: model, controller: controller, picking: $pickingChannels)
                 ComposerLine()
                 ComposerFields(model: model, bodyFocusRequest: presentation.bodyFocusRequest,
-                               onImages: controller.pasteImage, onFiles: controller.addAssets, controller: controller)
+                               onImages: controller.pasteImage, onFiles: controller.addAssets, controller: controller,
+                               mainWindow: mainWindow)
                 if let message = model.navigationMessage {
                     HStack(spacing: 6) {
                         Text(message).fixedSize(horizontal: false, vertical: true)

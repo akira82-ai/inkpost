@@ -1,4 +1,5 @@
 import Foundation
+import NaturalLanguage
 
 struct WritingService {
     struct Hit: Decodable, Identifiable {
@@ -19,6 +20,9 @@ struct WritingService {
     func generate(_ operation: String, input: [String: String], preferences: [String] = []) async throws -> String {
         let url = try Resources.url("writing-" + operation, ext: "txt", sub: "Prompts")
         var prompt = try String(contentsOf: url, encoding: .utf8)
+        if operation == "expand" || operation == "polish" {
+            prompt += "\n输出不得超过输入指定的目标文字字符上限，标点、空格和换行也计入。"
+        }
         if !preferences.isEmpty {
             prompt += "\n已学习的作者偏好（遵守以上事实与输出约束）：\n" + preferences.joined(separator: "\n")
         }
@@ -27,7 +31,7 @@ struct WritingService {
     }
 
     func search(_ directions: [String]) async throws -> [Hit] {
-        struct Query: Encodable { let query: String; let count = 3; let need_content = false }
+        struct Query: Encodable { let query: String; let count = 5; let need_content = false }
         struct Response: Decodable { let results: [Hit] }
         var hits = [Hit]()
         for query in directions {
@@ -38,7 +42,25 @@ struct WritingService {
                 hits.append(hit)
             }
         }
-        return hits
+        return Self.selectMaterials(hits)
+    }
+
+    static func selectMaterials(_ hits: [Hit]) -> [Hit] {
+        let recognizer = NLLanguageRecognizer()
+        var chinese: [Hit] = []
+        var english: [Hit] = []
+        for hit in hits {
+            recognizer.reset()
+            recognizer.processString(hit.excerpt)
+            switch recognizer.dominantLanguage {
+            case .simplifiedChinese, .traditionalChinese:
+                if chinese.count < 3 { chinese.append(hit) }
+            case .english:
+                if english.count < 2 { english.append(hit) }
+            default: break
+            }
+        }
+        return chinese + english
     }
 
     func fetch(_ url: URL) async throws -> String {

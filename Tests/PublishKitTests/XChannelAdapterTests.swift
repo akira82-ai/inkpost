@@ -101,9 +101,9 @@ struct XChannelAdapterTests {
             _ = try await execute(.resumeAfterUser)
             let scripts = try String(contentsOf: log)
             #expect(scripts.contains("waitUntil:'commit', timeout:30000"))
-            #expect(!scripts.contains("有什么新鲜事？"))
+            #expect(scripts.contains("有什么新鲜事？"))
             #expect(scripts.contains("blocks.map(block => block.textContent)"))
-            #expect(!scripts.contains("editor.value"))
+            #expect(scripts.contains("editor.value"))
             #expect(!scripts.contains("a[href=\"/compose/post\"]"))
             #expect(!scripts.contains("点击 X 正文编辑区域"))
             #expect(scripts.contains("timeout:3000"))
@@ -121,23 +121,7 @@ struct XChannelAdapterTests {
     @Test(.enabled(if: ProcessInfo.processInfo.environment["INKPOST_X_LIVE"] == "1"))
     func liveXEditorContractWithoutWriting() async throws {
         let bridge = try EgoBridge(spaceName: try #require(ProcessInfo.processInfo.environment["INKPOST_X_LIVE_SPACE"]), engine: EgoLiteEngine(), pageLabel: try #require(ProcessInfo.processInfo.environment["INKPOST_X_LIVE_PAGE"]))
-        let raw = try await bridge.run("""
-            const value = await page.evaluate(() => {
-                const editors = document.querySelectorAll('[role="dialog"] [data-testid="tweetTextarea_0"][contenteditable="true"]');
-                const root = editors[0]?.closest('[role="dialog"]');
-                return {uniqueEditor:editors.length === 1 && editors[0].checkVisibility(),
-                    uniqueSubmit:root && [...root.querySelectorAll('[data-testid="tweetButton"]')].filter(button =>
-                        button.checkVisibility() && /^(发帖|Post)$/.test(button.textContent.trim())).length === 1};
-            });
-            cliLog(JSON.stringify({ok:true,value}));
-            """)
-        struct Result: Decodable {
-            struct Contract: Decodable { let uniqueEditor: Bool; let uniqueSubmit: Bool }
-            let value: Contract
-        }
-        let contract = try JSONDecoder().decode(Result.self, from: Data(raw.utf8)).value
-        #expect(contract.uniqueEditor)
-        #expect(contract.uniqueSubmit)
+        _ = try await XChannelAdapter().read(bridge)
     }
 
     @Test(.enabled(if: ProcessInfo.processInfo.environment["INKPOST_X_FULL_SMOKE"] == "1"))

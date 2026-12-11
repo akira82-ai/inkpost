@@ -7,7 +7,16 @@ final class XChannelAdapter: ChannelAdapter {
         entryURL: "https://x.com/compose/post", requiresTitle: false, maximumBodyCharacters: 1899)
     private var confirmedImages: [String] = []
     private var pendingImage = false
-    private static let editor = "[role=\"dialog\"] [data-testid=\"tweetTextarea_0\"][contenteditable=\"true\"]"
+    private static let editor = "[role=\"dialog\"] [data-testid=\"tweetTextarea_0\"][contenteditable=\"true\"], [role=\"dialog\"] textarea:is([placeholder=\"有什么新鲜事？\"], [placeholder=\"What is happening?!\"])"
+    private static let editableSource = """
+        field => field.getAttribute('aria-disabled') !== 'true' &&
+            (field instanceof HTMLTextAreaElement ? !field.disabled && !field.readOnly : field.isContentEditable)
+        """
+    private static let submitSource = """
+        root => [...root.querySelectorAll('[data-testid="tweetButton"], button')].filter(button =>
+            button.checkVisibility() && (button.matches('[data-testid="tweetButton"]') ||
+                /^(发帖|Post)$/.test(button.textContent.trim())))
+        """
     private static let attachments = "[role=\"dialog\"] [data-testid=\"attachments\"] [role=\"group\"]"
     private static let removeMedia = "button:is([aria-label=\"移除媒体\"], [aria-label=\"Remove media\"])"
 
@@ -66,9 +75,8 @@ final class XChannelAdapter: ChannelAdapter {
                     const editors = document.querySelectorAll('\(Self.editor)');
                     return location.origin === 'https://x.com' && location.pathname === '/compose/post' &&
                         editors.length === 1 && editors[0].checkVisibility({checkOpacity:true, checkVisibilityCSS:true}) &&
-                        editors[0].isContentEditable && editors[0].getAttribute('aria-disabled') !== 'true' &&
-                        [...editors[0].closest('[role="dialog"]').querySelectorAll('[data-testid="tweetButton"]')]
-                            .filter(button => button.checkVisibility()).length === 1;
+                        (\(Self.editableSource))(editors[0]) &&
+                        (\(Self.submitSource))(editors[0].closest('[role="dialog"]')).length === 1;
                 }, undefined, {timeout:30000});
                 const state = await page.evaluate(() => ({
                     loginRequired: /^\\/(?:login(?:\\/|$)|i\\/flow\\/login(?:\\/|$))/.test(location.pathname),
@@ -219,8 +227,9 @@ final class XChannelAdapter: ChannelAdapter {
     private static let ensureFocus = """
         const target = '\(editor)';
         const hasFocus = selector => {
-            const field = document.querySelector(selector);
-            return !!field && (document.activeElement === field || field.contains(document.activeElement));
+            const fields = document.querySelectorAll(selector);
+            const field = fields.length === 1 ? fields[0] : null;
+            return !!field && (\(editableSource))(field) && (document.activeElement === field || field.contains(document.activeElement));
         };
         try {
             await page.waitForFunction(hasFocus, target, {timeout:3000});
@@ -248,7 +257,7 @@ final class XChannelAdapter: ChannelAdapter {
             return {identity:img?.src ?? '',
                 ready:!!img && img.complete && img.naturalWidth > 0 && removeCount === 1};
         });
-        const buttons = [...root.querySelectorAll('[data-testid="tweetButton"]')].filter(visible);
+        const buttons = (\(submitSource))(root);
         if (buttons.length !== 1) throw new Error('X 发帖按钮不可唯一确认');
         // The character-count ring and idle zero-percent header bar are not uploads.
         const busy = [...root.querySelectorAll('[data-testid="attachments"] [role="progressbar"], [data-testid="attachments"] [aria-busy="true"]')].some(visible) ||
@@ -259,8 +268,8 @@ final class XChannelAdapter: ChannelAdapter {
         const rejected = [...root.querySelectorAll('[role="alert"]')].some(el => visible(el) && el.textContent.length > 0) ||
             tiles.some(tile => [...tile.querySelectorAll('button[aria-label]')].some(button => visible(button) && /^(重试|Retry) /.test(button.getAttribute('aria-label'))));
         const blocks = [...editor.querySelectorAll('[data-block="true"]')];
-        if (!blocks.length) throw new Error('X 正文结构变化，无法验证');
-        return {body:blocks.map(block => block.textContent).join('\\n'), images, busy, rejected,
+        if (!(editor instanceof HTMLTextAreaElement) && !blocks.length) throw new Error('X 正文结构变化，无法验证');
+        return {body:editor instanceof HTMLTextAreaElement ? editor.value : blocks.map(block => block.textContent).join('\\n'), images, busy, rejected,
             accepted:!buttons[0].disabled && buttons[0].getAttribute('aria-disabled') !== 'true'};
         """
 }

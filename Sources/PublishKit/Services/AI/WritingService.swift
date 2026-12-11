@@ -16,9 +16,12 @@ struct WritingService {
     let key: String
     var client = AIClient.shared
 
-    func generate(_ operation: String, input: [String: String]) async throws -> String {
+    func generate(_ operation: String, input: [String: String], preferences: [String] = []) async throws -> String {
         let url = try Resources.url("writing-" + operation, ext: "txt", sub: "Prompts")
-        let prompt = try String(contentsOf: url, encoding: .utf8)
+        var prompt = try String(contentsOf: url, encoding: .utf8)
+        if !preferences.isEmpty {
+            prompt += "\n已学习的作者偏好（遵守以上事实与输出约束）：\n" + preferences.joined(separator: "\n")
+        }
         return try await client.complete(configuration: configuration, key: key, system: prompt,
             text: String(decoding: try JSONEncoder().encode(input), as: UTF8.self))
     }

@@ -52,6 +52,7 @@ import Observation
     private var selection: Range<String.Index>?
     private var service: WritingService?
     private var task: Task<Void, Never>?
+    public private(set) var lastAdoptionWasWhole = false
     private var undoPair: (before: String, after: String)?
 
     private let loadService: () throws -> WritingService?
@@ -111,8 +112,9 @@ import Observation
             "\($0.title)\n\($0.url.absoluteString)\n\($0.original == nil ? "搜索摘要（未读取原文，不可直接引用）" : "已获取原文节选")\n\($0.excerpt)"
         }.joined(separator: "\n\n")
         let input = input().merging(["用户选定的材料": materials]) { _, new in new }
+        let preferences = WritingLearning.shared.promptPreferences.map(\.instruction)
         run { service in
-            let text = try await service.generate("expand", input: input)
+            let text = try await service.generate("expand", input: input, preferences: preferences)
             try Task.checkCancellation()
             self.expanded = text; self.step = .expanded
         }
@@ -120,8 +122,9 @@ import Observation
 
     public func polish() {
         let input = input().merging(["当前扩写稿": reviewedText]) { _, new in new }
+        let preferences = WritingLearning.shared.promptPreferences.map(\.instruction)
         run { service in
-            let text = try await service.generate("polish", input: input)
+            let text = try await service.generate("polish", input: input, preferences: preferences)
             try Task.checkCancellation()
             self.polished = text; self.restoredPolish = []; self.step = .polished
         }
@@ -140,6 +143,7 @@ import Observation
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
         let result = selection.map { original.replacingCharacters(in: $0, with: text) } ?? text
         undoPair = (before: body, after: result)
+        lastAdoptionWasWhole = whole
         return result
     }
 

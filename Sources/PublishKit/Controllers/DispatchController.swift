@@ -17,6 +17,26 @@ public final class DispatchController {
     @ObservationIgnored private var notificationWorkspaceID: Int?
     @ObservationIgnored private var openingNotificationSpaces: Set<Int> = []
     @ObservationIgnored private var draftRequest: ChannelRequest?
+    @ObservationIgnored private var writingDraftID = UUID()
+    @ObservationIgnored private var writingBaseline: String?
+    @ObservationIgnored private var undoWritingBaseline: String?
+
+    public func recordWritingReplacement(_ body: String) {
+        undoWritingBaseline = writingBaseline
+        writingBaseline = body
+    }
+
+    public func undoWritingReplacement() {
+        writingBaseline = undoWritingBaseline
+        undoWritingBaseline = nil
+    }
+
+    public func clearWritingDraft() {
+        writingDraftID = UUID()
+        writingBaseline = nil
+        undoWritingBaseline = nil
+    }
+
     @ObservationIgnored private var attempts: [PlatformID: UUID] = [:]
     @ObservationIgnored private var generation = UUID()
     @ObservationIgnored private var queuedChannel: PlatformID?
@@ -351,6 +371,9 @@ public final class DispatchController {
         draftRequest = ChannelRequest(title: state.title.trimmingCharacters(in: .whitespacesAndNewlines),
                                       body: state.markdown.trimmingCharacters(in: .whitespacesAndNewlines),
                                       assets: state.assetPaths)
+        if let writingBaseline, let submitted = draftRequest?.body {
+            WritingLearning.shared.analyze(id: writingDraftID, baseline: writingBaseline, submitted: submitted)
+        }
         runningTask = Task {
             await notifier.prepare()
             do {
@@ -453,6 +476,7 @@ public final class DispatchController {
     private func clearCompletedDraft() {
         guard state.hasEnded, !state.isHandingOff, !state.isSettling else { return }
         reset()
+        clearWritingDraft()
         state.title = ""; state.markdown = ""
         state.assetPaths = []; state.assetData = [:]
     }

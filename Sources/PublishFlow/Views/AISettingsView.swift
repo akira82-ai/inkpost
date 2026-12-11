@@ -4,6 +4,8 @@ import PublishKit
 struct AISettingsView: View {
     @State private var controller = AISettingsController()
 
+    @State private var learning = WritingLearning.shared
+
     var body: some View {
         @Bindable var controller = controller
         VStack(alignment: .leading, spacing: 16) {
@@ -27,6 +29,17 @@ struct AISettingsView: View {
                 if controller.isConnecting { Button("取消") { controller.invalidate() } }
                 Spacer()
                 Button("保存", action: controller.save)
+            }
+            DisclosureGroup("写作偏好") {
+                Toggle("从开始填写的正文学习", isOn: Binding(get: { learning.enabled }, set: learning.setEnabled))
+                if let status = learning.status { Text(status).font(.caption) }
+                ForEach(learning.preferences) { preference in
+                    HStack {
+                        Text(preference.instruction)
+                        Spacer()
+                        Button("撤回") { learning.remove(preference) }
+                    }.font(.caption)
+                }
             }
             if let message = controller.message { Text(message).font(.caption).textSelection(.enabled) }
         }

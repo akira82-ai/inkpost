@@ -201,7 +201,7 @@ struct ComposerFields: View {
                     .allowsHitTesting(false).accessibilityHidden(true)
                 }
             }
-            .onChange(of: model.markdown) { _, body in topics.contentChanged(to: body); titles.cancel(); layout.cancel(); proofreading.draftChanged(model) }
+            .onChange(of: model.markdown) { _, body in if body.isEmpty { controller.clearWritingDraft() }; topics.contentChanged(to: body); titles.cancel(); layout.cancel(); proofreading.draftChanged(model) }
             .onChange(of: model.title) { topics.cancel(); titles.cancel(); proofreading.draftChanged(model) }
             .onChange(of: model.selectedPlatforms) { topics.cancel(); titles.cancel() }
             .onChange(of: editable) { topics.cancel(); titles.cancel(); layout.cancel(); proofreading.reset() }
@@ -227,6 +227,7 @@ struct ComposerFields: View {
 
     private func adoptWriting() {
         guard editable, let body = writing.adopt(into: model.markdown) else { return }
+        if writing.whole { controller.recordWritingReplacement(body) }
         model.markdown = body
         endWriting()
     }
@@ -240,7 +241,10 @@ struct ComposerFields: View {
             }.disabled(!editable || !hasBody)
             if editable && writing.canUndo(model.markdown) {
                 DraftTool(title: "撤销 AI 替换", symbol: "arrow.uturn.backward") {
-                    if let previous = writing.undo(model.markdown) { model.markdown = previous }
+                    if let previous = writing.undo(model.markdown) {
+                        if writing.lastAdoptionWasWhole { controller.undoWritingReplacement() }
+                        model.markdown = previous
+                    }
                 }
             }
             DraftTool(title: "优化排版", symbol: "text.alignleft", busy: layout.isGenerating, alignHintLeading: true) {
@@ -264,7 +268,7 @@ struct ComposerFields: View {
         }
         .alert("清空正文？", isPresented: $confirmClear) {
             Button("取消", role: .cancel) {}
-            Button("清空", role: .destructive) { model.markdown = "" }
+            Button("清空", role: .destructive) { controller.clearWritingDraft(); model.markdown = "" }
         }
     }
 

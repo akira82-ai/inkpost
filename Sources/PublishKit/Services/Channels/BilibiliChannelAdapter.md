@@ -21,7 +21,7 @@
 
 - Real adapter through injected CLI tests covers raw request comparison, title UTF-16 limit, empty body, login resume, preexisting draft replacement and failed clearing, uncertain title/body/image writes, timeout, blocked/rejected state, external title/body edits, ordered image deletion/replacement/reordering, cancellation and PNG paths.
 - Opt-in live test: `INKPOST_BILIBILI_LIVE=1`, `INKPOST_BILIBILI_SPACE` set to the agent-owned test Space name. Requires `/tmp/inkpost-bili-test-1.png` and `-2.png`. It clears only the disposable test Page, runs no-title/no-image and title/two-image cases, then resumes the same adapters without duplicate writes; an edge-whitespace case must fail exact verification. Test cleanup must hover each image tile before clicking its remove control and wait for the count to decrease. Avoid reloading between cases: the website asynchronously restores old draft attachments during startup. It never publishes. Do not run against a user's draft Page.
-- Live and automated results are recorded in docs/development-reference.md. Network interruption, expired login, account restrictions and maximum image acceptance remain unverified in live browser testing.
+- Live and automated results are recorded in the development reference indexed in docs/README.md. Network interruption, expired login, account restrictions and maximum image acceptance remain unverified in live browser testing.
 
 ## Temporary clipboard writes (#55)
 

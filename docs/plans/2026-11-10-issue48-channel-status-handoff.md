@@ -27,7 +27,7 @@
 | 服务 | Sources/PublishKit/Services/DispatchService.swift；必要时 EgoBridge.swift | 复用页面导航，管理 Space 完成、交还与重新接续 |
 | 视图 | Sources/PublishFlow/Views/ComposerComponents.swift、ChannelPresentation.swift、CompactView.swift | 四种状态图标、主按钮及居中汇总 |
 | 验证 | Tests/PublishKitTests/DispatchControllerTests.swift、ChannelNavigationTests.swift；Tests/PublishFlowTests/DispatchResultViewTests.swift | 状态、竞态、导航、恢复与原生布局 |
-| 文档 | docs/product-requirements.md、docs/development-reference.md、README.md 受影响小节 | 同步已确认需求、实际实现及验证边界 |
+| 文档 | docs/README.md 索引中的产品需求与开发参考、README.md 受影响小节 | 同步已确认需求、实际实现及验证边界 |
 
 ## 1. 先验证浏览器控制权边界
 
@@ -79,7 +79,7 @@
 ## 6. 验证与交付
 
 - 先跑当前相关测试作为基线；分步运行控制器、导航与视图专项，最终运行现有串行完整测试。
-- 使用独立缓存 .build/issue48-tests，避免历史构建路径影响。测试命令沿用 docs/development-reference.md 的 Swift Testing framework 参数。
+- 使用独立缓存 .build/issue48-tests，避免历史构建路径影响。测试命令沿用 docs/README.md 索引中的开发参考 的 Swift Testing framework 参数。
 - 运行 swift build --scratch-path .build/issue48-build、git diff --check 及项目适用的 fixture 冒烟。
 - 按 Scripts/make-app.sh 的现有正式签名流程构建、验签；成功后才停旧应用、启动新包并核对单进程。
 - 原生验收多渠道登录图标、继续、异常页面、最终前往和新稿；真实平台测试止于填写，不发布。

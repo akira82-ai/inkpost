@@ -22,7 +22,7 @@ struct DispatchResultViewTests {
         let model = DispatchModel()
         let controller = DispatchController(service: ResultViewService(), settings: DispatchSettings(), state: model)
         model.markdown = "写一份内容，填写到多个渠道。\n\n最后由自己确认发布。"
-        model.taskPlatforms = [.zhihu, .jike, .x, .weibo, .juejin]
+        model.taskPlatforms = ChannelPresentation.all.filter(\.available).compactMap(\.platform)
         model.selectedPlatforms = model.taskPlatforms
         for phase in [TargetPhase.failed, .awaitingConfirm, .cancelled, .needLogin, .preparing] {
             model.overallPhase = phase
@@ -39,9 +39,9 @@ struct DispatchResultViewTests {
             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 420, height: 600), styleMask: [.titled], backing: .buffered, defer: false)
             window.contentView = hosting
             let size = hosting.fittingSize
-            #expect(abs(size.width - 420) < 1)
+            #expect(abs(size.width - ComposerStyle.width) < 1)
             // Each additional row of registered channels contributes a 36-point cell and 8-point gap.
-            let channelRows = (ChannelPresentation.all.filter(\.available).count + 2) / 3
+            let channelRows = (ChannelPresentation.all.filter(\.available).count + 3) / 4
             let heightLimit = 600 + CGFloat(max(0, channelRows - 2) * 44)
             #expect(size.height < heightLimit)
             hosting.setFrameSize(size)

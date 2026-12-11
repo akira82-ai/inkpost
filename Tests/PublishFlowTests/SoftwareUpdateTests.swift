@@ -7,32 +7,15 @@ import Sparkle
 
 @MainActor
 struct SoftwareUpdateTests {
-    @Test func titlebarReminderWorksWithoutSettingsButton() async throws {
-        _ = NSApplication.shared
-        let updates = UpdateController()
-        let window = NSWindow(contentRect: NSRect(x: 100, y: 100, width: 420, height: 540),
-                              styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
-        let bar = NativeMenuBar(controller: DispatchController(service: DispatchService(), settings: DispatchSettings()),
-                                presentation: TaskPresentation(), openSettings: {}, window: window, updates: updates)
-        defer { bar.stop() }
-        let controls = try #require(window.titlebarAccessoryViewControllers.first?.view as? UpdateTitlebarControls)
-        window.contentView?.superview?.layoutSubtreeIfNeeded()
-        #expect(controls.frame.width == 0 && controls.reminder.isHidden)
+    @Test func composerReminderReflectsUpdatePhase() {
+        let state = UpdateController().state
         for (phase, label) in [(UpdatePhase.available, "有更新"), (.downloading, "下载中 35%"),
-                               (.ready, "查看更新"), (.idle, "")] {
-            updates.state.expectedBytes = 100
-            updates.state.receivedBytes = 35
-            updates.state.phase = phase
-            try await Task.sleep(for: .milliseconds(50))
-            window.contentView?.superview?.layoutSubtreeIfNeeded()
-            if label.isEmpty {
-                #expect(controls.frame.width == 0 && controls.reminder.isHidden)
-            } else {
-                #expect(controls.reminder.accessibilityLabel() == label)
-                #expect(controls.frame.width == controls.reminder.frame.width)
-            }
+                               (.ready, "查看更新"), (.idle, nil)] {
+            state.expectedBytes = 100
+            state.receivedBytes = 35
+            state.phase = phase
+            #expect(updateReminderTitle(state) == label)
         }
-        #expect(window.titlebarAccessoryViewControllers.count == 1)
     }
 
     @Test func contextMenuReflectsUpdateStateAndReleasesStatusItem() {

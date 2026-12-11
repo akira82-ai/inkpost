@@ -6,17 +6,14 @@ import PublishKit
 
 @MainActor
 struct WindowRevealTests {
-    @Test func capsuleTracksIconAndExpandsInsideWindowBounds() {
-        let bounds = NSRect(x: 0, y: 0, width: 420, height: 560)
-        for anchor: CGFloat in [12, 54, 210, 366, 408] {
-            let initial = WindowRevealView.shellFrame(in: bounds, anchorX: anchor, progress: 0)
-            if anchor >= 54 && anchor <= 366 { #expect(initial.midX == anchor) }
-            #expect(bounds.contains(initial))
-            let middle = WindowRevealView.shellFrame(in: bounds, anchorX: anchor, progress: 0.5)
-            #expect(bounds.contains(middle))
-            #expect(middle.maxY == bounds.maxY)
-            #expect(WindowRevealView.shellFrame(in: bounds, anchorX: anchor, progress: 1) == bounds)
-        }
+    @Test func revealMovesDownAndFadesInOver180Milliseconds() {
+        let initial = WindowRevealView.appearance(at: 0)
+        let middle = WindowRevealView.appearance(at: 0.09)
+        let final = WindowRevealView.appearance(at: 0.18)
+        #expect(initial.offset == 4 && initial.opacity == 0.5)
+        #expect(middle.offset > 0 && middle.offset < 2)
+        #expect(middle.opacity > 0.5 && middle.opacity < 1)
+        #expect(final.offset == 0 && final.opacity == 1)
     }
     private func makeWindow() -> NSWindow {
         _ = NSApplication.shared
@@ -63,7 +60,9 @@ struct WindowRevealTests {
         window.orderFront(nil)
         animator.start()
         window.orderOut(nil)
-        try await Task.sleep(for: .milliseconds(80))
+        for _ in 0..<40 where animator.isRunning {
+            try await Task.sleep(for: .milliseconds(25))
+        }
         #expect(!animator.isRunning)
         #expect(!window.isVisible)
         #expect(window.alphaValue == 1)
@@ -93,8 +92,6 @@ struct WindowRevealTests {
         if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
             #expect(animator.isRunning)
             #expect(window.alphaValue == 0)
-            try await Task.sleep(for: .milliseconds(80))
-            #expect(animator.isRunning)
         }
         try await Task.sleep(for: .milliseconds(450))
         #expect(!animator.isRunning)
@@ -104,21 +101,24 @@ struct WindowRevealTests {
 
     @Test func renderProductionComposerForVisualReview() throws {
         let window = makeWindow()
-        defer { window.close() }
         let controller = DispatchController(service: DispatchService(), settings: DispatchSettings())
         controller.state.markdown = "一个好想法，值得寄出去。\n\n文字保持原来的大小。"
-        window.contentViewController = NSHostingController(rootView:
-            CompactView(model: controller.state, controller: controller, presentation: TaskPresentation()))
-        window.setContentSize(NSSize(width: 420, height: 500))
+        let presentation = TaskPresentation()
+        let hosting = NSHostingController(rootView:
+            CompactView(model: controller.state, controller: controller, presentation: presentation))
+        window.contentViewController = hosting
+        let bar = NativeMenuBar(controller: controller, presentation: presentation,
+                                openSettings: {}, window: window)
+        defer { bar.stop() }
+        window.setContentSize(hosting.view.fittingSize)
         let view = try #require(window.contentView?.superview)
         view.layoutSubtreeIfNeeded()
         let bitmap = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
         view.cacheDisplay(in: view.bounds, to: bitmap)
         let image = NSImage(size: view.bounds.size)
         image.addRepresentation(bitmap)
-        for (name, elapsed) in [("capsule", 0.0), ("expanding", 0.16), ("complete", 0.42)] {
-            let drawing = WindowRevealView(frame: view.bounds, image: image,
-                                          titleHeight: window.frame.height - window.contentLayoutRect.height)
+        for (name, elapsed) in [("start", 0.0), ("midpoint", 0.09), ("complete", 0.18)] {
+            let drawing = WindowRevealView(frame: view.bounds, image: image)
             drawing.elapsed = elapsed
             let output = try #require(drawing.bitmapImageRepForCachingDisplay(in: drawing.bounds))
             drawing.cacheDisplay(in: drawing.bounds, to: output)

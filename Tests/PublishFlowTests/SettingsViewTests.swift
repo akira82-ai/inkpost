@@ -6,6 +6,15 @@ import PublishKit
 
 @MainActor
 struct SettingsViewTests {
+    @Test func aiSettingsFitsAvailablePane() {
+        _ = NSApplication.shared
+        let view = NSHostingView(rootView: AISettingsView())
+        view.frame = NSRect(x: 0, y: 0, width: 426, height: 350)
+        view.layoutSubtreeIfNeeded()
+        #expect(view.fittingSize.width <= 426)
+        #expect(view.fittingSize.height <= 350)
+    }
+
     @Test func settingsFitsCompactWindowWithoutMutatingDraft() throws {
         _ = NSApplication.shared
         let controller = DispatchController(service: DispatchService(), settings: DispatchSettings())

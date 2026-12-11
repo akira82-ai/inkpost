@@ -155,7 +155,7 @@ struct NativeMenuBarTests {
         // activation are separate. Verify key status only while this process is active.
         if NSApp.isActive { #expect(bar.mainWindow.isKeyWindow) }
         #expect(bar.mainWindow.frame.height > 400)
-        #expect(bar.mainWindow.frame.width == 420)
+        #expect(bar.mainWindow.frame.width == ComposerStyle.width)
         #expect(workspace.isVisible)
         #expect(settingsOpens == 0)
         if let view = bar.mainWindow.contentView,
@@ -185,7 +185,7 @@ struct NativeMenuBarTests {
         #expect(settingsOpens == 0)
     }
 
-    @Test func titlebarButtonsHideSameWindowAndSettingsDoNotReplaceIt() async throws {
+    @Test func closingHidesSameWindowAndSettingsDoNotReplaceIt() async throws {
         _ = NSApplication.shared
         let controller = DispatchController(service: DispatchService(), settings: DispatchSettings())
         controller.state.markdown = "Original text\n\n retained"
@@ -193,18 +193,11 @@ struct NativeMenuBarTests {
         let bar = makeMenuBar(controller: controller, presentation: TaskPresentation(), openSettings: { settingsOpens += 1 })
         defer { bar.stop() }
         bar.showMainWindow()
-        #expect(bar.mainWindow.title == "墨驿")
+        #expect(bar.mainWindow.title == "InkPost 墨驿")
         #expect(bar.mainWindow.titleVisibility == .visible)
-        #expect(bar.mainWindow.standardWindowButton(.zoomButton)?.isEnabled == false)
         bar.mainWindow.performClose(nil)
         #expect(!bar.mainWindow.isVisible)
         bar.showMainWindow()
-        bar.mainWindow.standardWindowButton(.miniaturizeButton)?.performClick(nil)
-        #expect(!bar.mainWindow.isVisible)
-        #expect(!bar.mainWindow.isMiniaturized)
-        bar.showMainWindow()
-        let controls = try #require(bar.mainWindow.titlebarAccessoryViewControllers.first?.view as? UpdateTitlebarControls)
-        #expect(controls.subviews.count == 1)
         #expect(bar.contextMenu.items.map(\.title) == ["打开墨驿", "设置…", "检查更新…", "", "关于墨驿", "退出墨驿"])
         bar.contextMenu.performActionForItem(at: 1)
         #expect(settingsOpens == 1)

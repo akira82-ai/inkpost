@@ -83,8 +83,41 @@ enum EgoWorkspaceNavigator {
         return (id, title)
     }
 
+    static func openChannelEntriesScript(
+        windowID: Int, title: String, entries: [[String: String]]
+    ) throws -> String {
+        let encoded = String(decoding: try JSONSerialization.data(withJSONObject: entries), as: UTF8.self)
+        return try currentSpaceScript(windowID: windowID, title: title, operation: """
+        const opened = [];
+        const pages = await Promise.all(\(encoded).map(async entry => {
+            try { return {entry, page: await task.newPage()}; }
+            catch { return {entry, page: null}; }
+        }));
+        const ready = await Promise.all(pages.map(async ({entry, page}) => {
+            if (!page) return null;
+            try {
+                await page.goto(entry.url, {waitUntil:"commit", timeout:15000});
+                return {entry, page};
+            } catch { return null; }
+        }));
+        for (const item of ready) {
+            if (item) opened.push(item.entry.id);
+        }
+        const first = ready.find(Boolean);
+        if (first) await first.page.cdp("Page.bringToFront");
+        output = {ok:true, opened};
+        """, releaseAfterOperation: true)
+    }
+
     /// Titles only narrow candidates; an exact native/CDP window-ID match authorizes writes.
     static func claimCurrentSpaceScript(windowID: Int, title: String) throws -> String {
+        try currentSpaceScript(windowID: windowID, title: title,
+                               operation: "output = {ok:true, spaceID:task.spaceId};")
+    }
+
+    private static func currentSpaceScript(
+        windowID: Int, title: String, operation: String, releaseAfterOperation: Bool = false
+    ) throws -> String {
         guard windowID > 0, windowID <= Int(Int32.max) else {
             throw WorkspaceNavigationError.failed("无效的 ego 窗口标识")
         }
@@ -97,16 +130,18 @@ enum EgoWorkspaceNavigator {
         if (info.ownership !== "user" && info.taskId) throw new Error("ego 当前空间仍有任务，请先结束该任务后重试");
         const task = await (info.ownership === "user" ? claimTaskSpace : takeOverTaskSpace)(info.id);
         let confirmed = false;
+        let output;
         try {
             const active = (await task.tabs()).find(tab => tab.active);
             if (!active) throw new Error("ego 当前空间没有活动页面");
             const {windowId} = await task.cdp("Browser.getWindowForTarget", {targetId:active.targetId});
             if (windowId !== \(windowID)) throw new Error("ego 当前空间已变化，请重新开始");
             confirmed = true;
-            cliLog(JSON.stringify({ok:true, spaceID:task.spaceId}));
+            \(operation)
         } finally {
-            if (!confirmed) await task.finish({keep:"all"});
+            if (!confirmed || \(releaseAfterOperation)) await task.finish({keep:"all"});
         }
+        cliLog(JSON.stringify(output));
         """
     }
 }

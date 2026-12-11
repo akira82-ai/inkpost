@@ -638,7 +638,7 @@ struct DispatchAction: View {
         if model.isHandingOff { return "正在打开…" }
         if model.isSettling { return "正在交还浏览器…" }
         switch model.overallPhase {
-        case .pending: return "开始填写"
+        case .pending: return model.isDraftEmpty ? "直达渠道" : "开始填写"
         case .preparing: return "正在填写 · \(model.currentPlatform?.title ?? "所选渠道")"
         case .needLogin: return "我已登录，继续"
         case .awaitingConfirm: return "去手工发布"
@@ -675,6 +675,7 @@ struct DispatchAction: View {
     private func act() {
         if model.overallPhase == .needLogin { controller.resumeWaitingLogins(); return }
         guard model.overallPhase == .pending else { controller.openTaskDestination(); return }
+        if model.isDraftEmpty { controller.openSelectedChannelEntries(); return }
         guard controller.canDispatch else { model.notice = "请填写正文并至少选择一个渠道；标题和图片可不填"; return }
         controller.dispatch()
     }

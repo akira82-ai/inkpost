@@ -97,6 +97,28 @@ public final class DispatchController {
         state.assetPaths.insert(path, at: from < to ? to - 1 : to)
     }
     /// Final actions open the task Space. Channel icons navigate without clearing the draft.
+    public func openSelectedChannelEntries() {
+        guard state.overallPhase == .pending, state.isDraftEmpty,
+              !state.isHandingOff, !state.isSettling else { return }
+        let platforms = state.selectedPlatforms
+        guard !platforms.isEmpty else { state.notice = "请先选择渠道"; return }
+
+        state.isHandingOff = true
+        state.navigationMessage = nil
+        Task {
+            defer { state.isHandingOff = false }
+            do {
+                let failed = try await service.openChannelEntries(platforms)
+                if !failed.isEmpty {
+                    state.navigationMessage = "未能打开：" + failed.map(\.title).joined(separator: "、")
+                }
+            } catch {
+                state.navigationMessage = "未能打开所选渠道，请检查 ego 后重试。"
+                log(error.localizedDescription)
+            }
+        }
+    }
+
     public func openTaskDestination() { openWorkspace() }
 
     public func openChannel(_ platform: PlatformID) {

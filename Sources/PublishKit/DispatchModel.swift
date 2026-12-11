@@ -11,6 +11,12 @@ public final class DispatchModel {
     public var assetPaths: [String] = []
     public var assetData: [String: Data] = [:]
 
+    public var isDraftEmpty: Bool {
+        title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && markdown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && assetPaths.isEmpty && assetData.isEmpty
+    }
+
     // 平台选择
     public var selectedPlatforms: [PlatformID] = [.zhihu, .x]
     public var platformPhase: [PlatformID: TargetPhase] = [:]

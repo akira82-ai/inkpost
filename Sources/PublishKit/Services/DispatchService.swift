@@ -13,6 +13,7 @@ public protocol DispatchServicing {
     func prepareRetry(_ platform: PlatformID) async throws
     func openWorkspace(id: Int) async throws
     func openChannel(_ platform: PlatformID) async throws
+    func openChannelEntries(_ platforms: [PlatformID]) async throws -> [PlatformID]
 }
 
 public enum ChannelNavigationError: Error, Equatable {
@@ -27,6 +28,10 @@ public extension DispatchServicing {
     func completeTask() async throws { try await handOff() }
 
     func openChannel(_ platform: PlatformID) async throws {
+        throw ChannelNavigationError.pageUnavailable
+    }
+
+    func openChannelEntries(_ platforms: [PlatformID]) async throws -> [PlatformID] {
         throw ChannelNavigationError.pageUnavailable
     }
 
@@ -119,6 +124,26 @@ public final class DispatchService: DispatchServicing {
     }
 
     /// Finished tasks lose Page labels. Resolve a unique original URL, never an arbitrary tab.
+    public func openChannelEntries(_ platforms: [PlatformID]) async throws -> [PlatformID] {
+        let entries = platforms.compactMap { platform -> [String: String]? in
+            guard let url = capabilities(for: platform)?.entryURL else { return nil }
+            return ["id": platform.rawValue, "url": url]
+        }
+        guard !entries.isEmpty else { return platforms }
+        let window = try await EgoWorkspaceNavigator.currentWindow()
+        let script = try EgoWorkspaceNavigator.openChannelEntriesScript(
+            windowID: window.id, title: window.title, entries: entries
+        )
+        let result = try await EgoLiteEngine().runRaw(script: script)
+        guard result.bool("ok") == true,
+              let opened = result.json?["opened"] as? [String] else {
+            throw EgoBridge.BridgeError.noResult(result.rawOutput)
+        }
+        if !opened.isEmpty { try await EgoWorkspaceNavigator.activate() }
+        let openedIDs = Set(opened)
+        return platforms.filter { !openedIDs.contains($0.rawValue) }
+    }
+
     public func openChannel(_ platform: PlatformID) async throws {
         guard activeAttempts.isEmpty else { throw EgoBridge.BridgeError.toolFailed("此工作区仍在填写中，请完成后再打开") }
         guard let id = spaceID, let bridge = bridges[platform] else { throw ChannelNavigationError.pageUnavailable }

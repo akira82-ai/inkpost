@@ -117,6 +117,9 @@ struct ComposerFields: View {
     @State private var topics = TopicController()
     @State private var titles = TitleController()
     @State private var layout = LayoutController()
+    @State private var writing = WritingController()
+    @State private var writingPresented = false
+    @State private var writingRange = NSRange(location: 0, length: 0)
     @State private var proofreading = ProofreadingController()
     @State private var expandedSuggestions = false
     @State private var bodySelection: EditorSelection?
@@ -138,7 +141,8 @@ struct ComposerFields: View {
             VStack(alignment: .leading, spacing: 4) {
                 ZStack(alignment: .topLeading) {
                     PasteEditor(text: $model.markdown, enabled: editable, onImages: onImages,
-                                onFiles: onFiles, focusRequest: bodyFocusRequest, selection: bodySelection)
+                                onFiles: onFiles, focusRequest: bodyFocusRequest, selection: bodySelection,
+                                onSelection: { writingRange = $0 })
                     if model.markdown.isEmpty {
                         Text("写点什么…").font(.system(size: 13)).foregroundStyle(.secondary)
                             .padding(.top, 8).allowsHitTesting(false).accessibilityHidden(true)
@@ -191,11 +195,27 @@ struct ComposerFields: View {
             .onChange(of: model.title) { topics.cancel(); titles.cancel(); proofreading.draftChanged(model) }
             .onChange(of: model.selectedPlatforms) { topics.cancel(); titles.cancel() }
             .onChange(of: editable) { topics.cancel(); titles.cancel(); layout.cancel(); proofreading.reset() }
-            .onDisappear { topics.cancel(); titles.cancel(); layout.cancel(); proofreading.reset() }
+            .sheet(isPresented: $writingPresented, onDismiss: { writing.cancel() }) {
+                WritingPanel(writing: writing) {
+                    guard editable, let body = writing.adopt(into: model.markdown) else { return }
+                    model.markdown = body
+                    writingPresented = false
+                }
+            }
+            .onDisappear { writing.cancel(); topics.cancel(); titles.cancel(); layout.cancel(); proofreading.reset() }
     }
 
     var tools: some View {
         HStack(spacing: 2) {
+            DraftTool(title: "AI 扩写", symbol: "sparkles") {
+                writing.start(body: model.markdown, range: writingRange)
+                writingPresented = true
+            }.disabled(!editable || !hasBody)
+            if editable && writing.canUndo(model.markdown) {
+                DraftTool(title: "撤销 AI 替换", symbol: "arrow.uturn.backward") {
+                    if let previous = writing.undo(model.markdown) { model.markdown = previous }
+                }
+            }
             DraftTool(title: "优化排版", symbol: "text.alignleft", busy: layout.isGenerating, alignHintLeading: true) {
                 layout.format(for: model)
             }.disabled(!editable || !hasBody)
@@ -295,6 +315,7 @@ struct PasteEditor: NSViewRepresentable {
     let onFiles: ([String]) -> Void
     var focusRequest: UUID?
     var selection: EditorSelection?
+    var onSelection: ((NSRange) -> Void)?
     func makeCoordinator() -> Coordinator { Coordinator(self) }
     func makeNSView(context: Context) -> NSScrollView {
         let scroll = NSScrollView()
@@ -346,6 +367,14 @@ struct PasteEditor: NSViewRepresentable {
         var lastFocusRequest: UUID?
         var lastSelection: UUID?
         init(_ parent: PasteEditor) { self.parent = parent }
+        func textViewDidChangeSelection(_ notification: Notification) {
+            guard let view = notification.object as? NSTextView else { return }
+            let range = view.selectedRange()
+            DispatchQueue.main.async { [weak self] in
+                guard view.selectedRange() == range else { return }
+                self?.parent.onSelection?(range)
+            }
+        }
         func textDidChange(_ notification: Notification) {
             if let view = notification.object as? NSTextView { parent.text = view.string }
         }

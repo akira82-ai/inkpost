@@ -40,6 +40,18 @@ public final class AIClient: NSObject, URLSessionTaskDelegate, @unchecked Sendab
               !content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw AIError.invalidResponse }
         return content
     }
+    func deepSeekTool<Input: Encodable, Output: Decodable>(
+        _ tool: String, configuration: AIConfiguration, key: String, input: Input
+    ) async throws -> Output {
+        let base = try configuration.baseURL()
+        guard base.scheme == "https", base.host == "api.deepseek.com", base.port == nil,
+              ["", "/", "/v1", "/v1/"].contains(base.path) else { throw AIError.invalidEndpoint }
+        let data = try await send(configuration: AIConfiguration(endpoint: "https://api.deepseek.com/v1"),
+                                  key: key, path: "tools/" + tool, body: JSONEncoder().encode(input))
+        guard let result = try? JSONDecoder().decode(Output.self, from: data) else { throw AIError.invalidResponse }
+        return result
+    }
+
     private func send(configuration: AIConfiguration, key: String, path: String, body: Data? = nil) async throws -> Data {
         let url = try configuration.baseURL().appendingPathComponent(path)
         let key = key.trimmingCharacters(in: .whitespacesAndNewlines)

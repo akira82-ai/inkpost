@@ -46,7 +46,7 @@ struct WritingPanel: View {
             Group {
                 switch writing.step {
                 case .directions: directions
-                case .materials: ScrollView { materials }
+                case .materials: materials.frame(maxHeight: .infinity, alignment: .top)
                 case .expanded, .polished: WritingInlineReview(writing: writing)
                 }
             }.frame(height: contentHeight).disabled(writing.busy)
@@ -108,53 +108,67 @@ struct WritingPanel: View {
         VStack(alignment: .leading, spacing: 6) {
             if writing.sources.isEmpty {
                 Text("没有找到合适的材料").foregroundStyle(.secondary)
+            } else {
+                materialList
             }
-            ScrollView {
-                VStack(spacing: 2) {
-                    ForEach(writing.sources) { source in
-                        HStack(spacing: 9) {
-                            Toggle(isOn: Binding(
-                                get: { writing.selected.contains(source.id) },
-                                set: {
-                                    if $0 { writing.selected.insert(source.id) }
-                                    else { writing.selected.remove(source.id) }
-                                }
-                            )) { Text("采用材料：\(source.title)") }
-                                .toggleStyle(.checkbox).labelsHidden()
-                                .accessibilityLabel("采用材料：\(source.title)")
-                            Button { inspectedURL = source.id } label: {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(source.title).lineLimit(1)
-                                    Text(source.id.host ?? source.title).font(.caption).foregroundStyle(.secondary)
-                                }.frame(maxWidth: .infinity, alignment: .leading)
-                                    .contentShape(Rectangle())
-                            }.buttonStyle(.plain)
-                                .accessibilityAddTraits(inspected?.id == source.id ? .isSelected : [])
-                        }.padding(.horizontal, 8).frame(height: 34)
-                            .background(inspected?.id == source.id ? Color.accentColor.opacity(0.09) : .clear,
-                                        in: RoundedRectangle(cornerRadius: 6))
-                    }
-                }
-            }.frame(height: 106)
             if let source = inspected {
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack {
-                        Text(source.read ? "已读取原文" : "搜索摘要").foregroundStyle(.secondary)
-                        Spacer()
-                        Link("打开来源", destination: source.id)
-                        if !source.read {
-                            Button("读取原文") {
-                                writing.read(source.id)
-                            }.buttonStyle(.borderless)
-                        }
-                    }.font(.caption)
-                    ScrollView {
-                        Text(source.excerpt).font(.system(size: 12)).lineSpacing(2).textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }.frame(height: 92)
-                }.padding(9).background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
+                materialPreview(source)
             }
         }
+    }
+
+    private let materialRowHeight: CGFloat = 34
+    private let materialRowSpacing: CGFloat = 2
+
+    private var materialList: some View {
+        let rows = min(3, writing.sources.count)
+        let idealHeight = CGFloat(rows) * materialRowHeight + CGFloat(max(0, rows - 1)) * materialRowSpacing
+        return ScrollView {
+            VStack(spacing: materialRowSpacing) {
+                ForEach(writing.sources) { source in
+                    HStack(spacing: 9) {
+                        Toggle(isOn: Binding(
+                            get: { writing.selected.contains(source.id) },
+                            set: {
+                                if $0 { writing.selected.insert(source.id) }
+                                else { writing.selected.remove(source.id) }
+                            }
+                        )) { Text("采用材料：\(source.title)") }
+                            .toggleStyle(.checkbox).labelsHidden()
+                            .accessibilityLabel("采用材料：\(source.title)")
+                        Button { inspectedURL = source.id } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(source.title).lineLimit(1)
+                                Text(source.id.host ?? source.title).font(.caption).foregroundStyle(.secondary)
+                            }.frame(maxWidth: .infinity, alignment: .leading)
+                                .contentShape(Rectangle())
+                        }.buttonStyle(.plain)
+                            .accessibilityAddTraits(inspected?.id == source.id ? .isSelected : [])
+                    }.padding(.horizontal, 8).frame(height: materialRowHeight)
+                        .background(inspected?.id == source.id ? Color.accentColor.opacity(0.09) : .clear,
+                                    in: RoundedRectangle(cornerRadius: 6))
+                }
+            }
+        }.frame(height: min(idealHeight, max(materialRowHeight, contentHeight - 80)))
+    }
+
+    private func materialPreview(_ source: WritingController.Source) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(source.read ? "已读取原文" : "搜索摘要").foregroundStyle(.secondary)
+                Spacer()
+                Link("打开来源", destination: source.id)
+                if !source.read {
+                    Button("读取原文") {
+                        writing.read(source.id)
+                    }.buttonStyle(.borderless)
+                }
+            }.font(.caption).fixedSize(horizontal: false, vertical: true)
+            ScrollView {
+                Text(source.excerpt).font(.system(size: 12)).lineSpacing(2).textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }.frame(minHeight: 0, maxHeight: 92)
+        }.padding(9).background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
     }
 
     @ViewBuilder private var actions: some View {

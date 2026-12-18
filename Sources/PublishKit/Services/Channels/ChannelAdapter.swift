@@ -22,8 +22,9 @@ public struct ChannelRequest: Equatable, Sendable {
     public let body: String
     public let html: String
     public let assets: [String]
-    public init(title: String, body: String, html: String = "", assets: [String] = []) {
-        self.title = title; self.body = body; self.html = html; self.assets = assets
+    let originalBody: String?
+    public init(title: String, body: String, html: String = "", assets: [String] = [], originalBody: String? = nil) {
+        self.title = title; self.body = body; self.html = html; self.assets = assets; self.originalBody = originalBody
     }
 }
 
@@ -31,6 +32,17 @@ public protocol ChannelAdapter: AnyObject {
     var platform: PlatformID { get }
     var capabilities: ChannelCapabilities { get }
     @MainActor func execute(request: ChannelRequest, context: ChannelExecutionContext) async throws -> ChannelOutcome
+}
+
+/// Local channels participate in dispatch without claiming a browser page.
+protocol LocalHandoffChannelAdapter: ChannelAdapter {
+    @MainActor func handoff(request: ChannelRequest, preparedAssets: [PreparedAsset]) throws -> ChannelOutcome
+}
+
+extension LocalHandoffChannelAdapter {
+    @MainActor func execute(request: ChannelRequest, context: ChannelExecutionContext) async throws -> ChannelOutcome {
+        try handoff(request: request, preparedAssets: context.preparedAssets)
+    }
 }
 
 /// A registry is scoped to a task: adapter instances retain only that task's recovery state.
@@ -45,6 +57,6 @@ public struct ChannelRegistry {
         adapters[platform] = fresh.adapter(for: platform)
     }
     public static var standard: ChannelRegistry {
-        .init([ZhihuChannelAdapter(), JikeChannelAdapter(), XChannelAdapter(), WeiboChannelAdapter(), JuejinChannelAdapter(), BilibiliChannelAdapter(), BonjourChannelAdapter(), WeChatStickerChannelAdapter(), FixtureChannelAdapter()])
+        .init([ZhihuChannelAdapter(), JikeChannelAdapter(), XChannelAdapter(), WeiboChannelAdapter(), JuejinChannelAdapter(), BilibiliChannelAdapter(), BonjourChannelAdapter(), WeChatStickerChannelAdapter(), WeChatMomentsChannelAdapter(), FixtureChannelAdapter()])
     }
 }

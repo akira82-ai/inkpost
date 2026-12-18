@@ -120,8 +120,11 @@ public final class DispatchController {
     public func openSelectedChannelEntries() {
         guard state.overallPhase == .pending, state.isDraftEmpty,
               !state.isHandingOff, !state.isSettling else { return }
-        let platforms = state.selectedPlatforms
-        guard !platforms.isEmpty else { state.notice = "请先选择渠道"; return }
+        let platforms = state.selectedPlatforms.filter(\.usesBrowser)
+        guard !platforms.isEmpty else {
+            state.notice = state.selectedPlatforms.isEmpty ? "请先选择渠道" : "请先填写朋友圈正文"
+            return
+        }
 
         state.isHandingOff = true
         state.navigationMessage = nil
@@ -139,10 +142,20 @@ public final class DispatchController {
         }
     }
 
-    public func openTaskDestination() { openWorkspace() }
+    public func openTaskDestination() {
+        if state.taskPlatforms.contains(where: \.usesBrowser) { openWorkspace() }
+        else if state.overallPhase == .awaitingConfirm { newDraft() }
+        else { reset() }
+    }
+
+    public func revealMomentsImages() -> [URL] {
+        guard state.platformPhase[.wechatMoments] == .awaitingConfirm,
+              let count = draftRequest?.assets.count, let exporter = try? MomentsImageExport() else { return [] }
+        return exporter.imageURLs(count: count)
+    }
 
     public func openChannel(_ platform: PlatformID) {
-        guard state.taskPlatforms.contains(platform), !state.isHandingOff, !state.isSettling,
+        guard platform.usesBrowser, state.taskPlatforms.contains(platform), !state.isHandingOff, !state.isSettling,
               [.needLogin, .failed, .cancelled].contains(state.platformPhase[platform]) else { return }
         if state.overallPhase == .preparing {
             queuedChannel = platform
@@ -306,6 +319,23 @@ public final class DispatchController {
     private func finishTask() async {
         let token = generation
         state.currentPlatform = nil
+        if !Task.isCancelled, state.waitingLoginPlatforms.isEmpty {
+            for platform in state.taskPlatforms where !platform.usesBrowser && state.platformPhase[platform] == .pending {
+                do { try await runOnePlatform(platform) }
+                catch {
+                    if error is CancellationError || Task.isCancelled { state.platformPhase[platform] = .cancelled }
+                    else { apply(.failed(.init(code: .executionFailed, stage: .uploadingAssets,
+                        detail: error.localizedDescription, recovery: .retryAllowed)), to: platform) }
+                }
+            }
+        }
+        guard generation == token else { return }
+        state.currentPlatform = nil
+        if Task.isCancelled {
+            for platform in state.taskPlatforms where state.platformPhase[platform] == .pending {
+                state.platformPhase[platform] = .cancelled
+            }
+        }
         let cancelled = state.taskPlatforms.contains { state.platformPhase[$0] == .cancelled }
         if cancelled {
             for platform in state.waitingLoginPlatforms { state.platformPhase[platform] = .cancelled }
@@ -331,7 +361,8 @@ public final class DispatchController {
         if phase == .needLogin {
             state.notice = "请点击渠道旁的登录图标，登录后继续填写"
         } else {
-            state.notice = phase == .awaitingConfirm ? "全部已填好，请检查并发布" : "填写已结束，请前往浏览器检查"
+            state.notice = state.taskPlatforms.contains(.wechatMoments) ? state.platformMessages[.wechatMoments]
+                : (phase == .awaitingConfirm ? "全部已填好，请检查并发布" : "填写已结束，请前往浏览器检查")
             onCompletion(DispatchCompletion(taskID: state.taskID, workspaceID: notificationWorkspaceID,
                 phase: phase, platforms: state.taskPlatforms, phases: state.platformPhase,
                 failures: state.platformOutcomes.compactMapValues(\.failure)))
@@ -349,7 +380,7 @@ public final class DispatchController {
         notificationWorkspaceID = nil
         state.errorMessage = nil
         state.eventLog = []
-        state.platformOutcomes = [:]; state.platformEvents = [:]; attempts = [:]
+        state.platformOutcomes = [:]; state.platformEvents = [:]; state.platformMessages = [:]; attempts = [:]
         for p in state.selectedPlatforms { state.platformPhase[p] = .pending }
 
         let platforms = state.selectedPlatforms
@@ -370,27 +401,28 @@ public final class DispatchController {
         }
         draftRequest = ChannelRequest(title: state.title.trimmingCharacters(in: .whitespacesAndNewlines),
                                       body: state.markdown.trimmingCharacters(in: .whitespacesAndNewlines),
-                                      assets: state.assetPaths)
+                                      assets: state.assetPaths, originalBody: platforms.contains(.wechatMoments) ? state.markdown : nil)
         if let writingBaseline, let submitted = draftRequest?.body {
             WritingLearning.shared.analyze(id: writingDraftID, baseline: writingBaseline, submitted: submitted)
         }
         runningTask = Task {
             await notifier.prepare()
+            let browserPlatforms = platforms.filter(\.usesBrowser)
             do {
-                try await service.beginTask(id: token)
+                try await service.beginTask(id: token, requiresBrowser: !browserPlatforms.isEmpty)
                 guard generation == token else { return }
                 notificationWorkspaceID = service.workspaceID
             } catch {
                 guard generation == token else { return }
                 let cancelled = error is CancellationError || Task.isCancelled
                 if !cancelled { state.errorMessage = error.localizedDescription }
-                for p in platforms {
+                for p in (cancelled ? platforms : browserPlatforms.isEmpty ? platforms : browserPlatforms) {
                     state.platformPhase[p] = cancelled ? .cancelled : .failed
                     state.platformMessages[p] = cancelled ? "已取消" : error.localizedDescription
                 }
                 await finishTask(); return
             }
-            for p in platforms {
+            for p in browserPlatforms {
                 guard token == generation else { return }
                 if Task.isCancelled {
                     for pending in platforms where state.platformPhase[pending] == .pending { state.platformPhase[pending] = .cancelled }
@@ -410,8 +442,8 @@ public final class DispatchController {
             }
             guard generation == token else { return }
             await finishTask()
-            if platforms.allSatisfy({ state.platformPhase[$0] == .awaitingConfirm || state.platformPhase[$0] == .needLogin }) {
-                log("全部平台处理完毕。请在 ego 浏览器逐个检查草稿并亲手发布。")
+            if !browserPlatforms.isEmpty, browserPlatforms.allSatisfy({ state.platformPhase[$0] == .awaitingConfirm || state.platformPhase[$0] == .needLogin }) {
+                log("请在 ego 浏览器检查网页渠道草稿并手工发布。")
             }
         }
     }

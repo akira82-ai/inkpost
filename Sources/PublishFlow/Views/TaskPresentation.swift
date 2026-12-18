@@ -10,7 +10,7 @@ final class TaskPresentation {
     private var hiddenTask: UUID?
 
     func claimHide(for model: DispatchModel) -> Bool {
-        guard model.overallPhase == .preparing, model.currentPlatform != nil,
+        guard model.overallPhase == .preparing, model.currentPlatform?.usesBrowser == true,
               let id = model.taskID, hiddenTask != id else { return false }
         hiddenTask = id
         return true
@@ -60,7 +60,7 @@ struct MenuBarStatus {
         case .preparing:
             return model.currentPlatform.map { "正在填写：\($0.title)" } ?? "正在准备"
         case .needLogin: return "等待登录：" + model.waitingLoginPlatforms.map(\.title).joined(separator: "、")
-        case .awaitingConfirm: return "已填好，请确认"
+        case .awaitingConfirm: return model.taskPlatforms == [.wechatMoments] ? "朋友圈素材已准备好" : "已填好，请确认"
         case .cancelled: return "已停止"
         default:
             let unfinished = model.taskPlatforms.filter {

@@ -7,6 +7,7 @@ public protocol DispatchServicing {
                  onEvent: @escaping @MainActor @Sendable (ChannelEvent) -> Void) async throws -> ChannelOutcome
     var workspaceID: Int? { get }
     func beginTask(id: UUID) async throws
+    func beginTask(id: UUID, requiresBrowser: Bool) async throws
     func handOff() async throws
     func completeTask() async throws
     func resumeControl() async throws
@@ -21,6 +22,8 @@ public enum ChannelNavigationError: Error, Equatable {
 }
 
 public extension DispatchServicing {
+    func beginTask(id: UUID, requiresBrowser: Bool) async throws { try await beginTask(id: id) }
+
     func prepareRetry(_ platform: PlatformID) async throws {
         throw EgoBridge.BridgeError.toolFailed("此服务不支持重新填写")
     }
@@ -65,13 +68,17 @@ public final class DispatchService: DispatchServicing {
         makeRegistry = registryFactory; registry = registryFactory(); self.bridgeFactory = bridgeFactory
     }
     public func beginTask(id: UUID) async throws {
+        try await beginTask(id: id, requiresBrowser: true)
+    }
+
+    public func beginTask(id: UUID, requiresBrowser: Bool) async throws {
         guard activeAttempts.isEmpty else { throw ChannelFailure(code: .invalidCommand, stage: .validatingRequest, detail: "仍有渠道执行中", recovery: .notRecoverable) }
         assetPreparation?.cancel()
         assetPreparation = nil; taskRequest = nil
         taskID = id; sessions = [:]
         bridges = [:]; spaceID = nil; handedOff = false; completed = false; completedPageURLs = [:]; managedPlatforms = []
         registry = makeRegistry()
-        if bridgeFactory == nil {
+        if requiresBrowser && bridgeFactory == nil {
             let window = try await EgoWorkspaceNavigator.currentWindow()
             let script = try EgoWorkspaceNavigator.claimCurrentSpaceScript(windowID: window.id, title: window.title)
             let result = try await EgoLiteEngine().runRaw(script: script)
@@ -186,8 +193,15 @@ public final class DispatchService: DispatchServicing {
 
     /// Replace only the failed channel Page; never reuse an adapter's old upload checkpoints.
     public func prepareRetry(_ platform: PlatformID) async throws {
-        guard activeAttempts.isEmpty, sessions[platform]?.outcome.failure?.recovery == .retryAllowed,
-              let id = spaceID else { throw EgoBridge.BridgeError.toolFailed("此渠道当前不能重试") }
+        guard activeAttempts.isEmpty, sessions[platform]?.outcome.failure?.recovery == .retryAllowed else {
+            throw EgoBridge.BridgeError.toolFailed("此渠道当前不能重试")
+        }
+        if registry.adapter(for: platform) is any LocalHandoffChannelAdapter {
+            registry.replace(platform, with: makeRegistry())
+            sessions[platform] = nil
+            return
+        }
+        guard let id = spaceID else { throw EgoBridge.BridgeError.toolFailed("此渠道当前不能重试") }
         let label = bridges[platform]?.pageLabel ?? ""
         let script = try Self.retryPageScript(spaceID: id, label: label,
             url: completedPageURLs[platform] ?? "", completed: completed)
@@ -297,7 +311,7 @@ public final class DispatchService: DispatchServicing {
         onEvent(.init(execution: execution, payload: .stage(.validatingRequest)))
         let context: ChannelExecutionContext
         do {
-            _ = try requiredAdapter(platform)
+            let adapter = try requiredAdapter(platform)
             if assetPreparation == nil {
                 taskRequest = request
                 onEvent(.init(execution: execution, payload: .diagnostic("统一准备 \(request.assets.count) 张 PNG 上传素材")))
@@ -309,6 +323,12 @@ public final class DispatchService: DispatchServicing {
             } onCancel: { preparation.cancel() }
             try Task.checkCancellation()
             guard taskID == execution.taskID else { throw CancellationError() }
+            if let local = adapter as? any LocalHandoffChannelAdapter {
+                onEvent(.init(execution: execution, payload: .stage(.uploadingAssets)))
+                let outcome = try local.handoff(request: request, preparedAssets: batch.assets)
+                sessions[platform] = (request, outcome)
+                return outcome
+            }
             onEvent(.init(execution: execution, payload: .stage(.openingEditor)))
             let bridge = try await bridge(for: platform)
             guard taskID == execution.taskID else { throw CancellationError() }

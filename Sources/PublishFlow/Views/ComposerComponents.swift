@@ -628,7 +628,7 @@ struct ChannelGrid: View {
                                 Button { controller.retry(platform) } label: { label(channel) }
                                     .disabled(model.overallPhase == .preparing || model.isHandingOff || model.isSettling)
                                     .accessibilityLabel("重试\(channel.name)")
-                            } else if let status = status(for: channel), status.canOpen, let platform = channel.platform {
+                            } else if let status = status(for: channel), status.canOpen, let platform = channel.platform, platform.usesBrowser {
                                 Button { controller.openChannel(platform) } label: { label(channel) }
                                     .disabled(model.isHandingOff || model.isSettling)
                                     .help("\(channel.name)：\(status.title)，点击前往对应页面")
@@ -708,11 +708,14 @@ struct DispatchAction: View {
         if model.isHandingOff { return "正在打开…" }
         if model.isSettling { return "正在交还浏览器…" }
         switch model.overallPhase {
-        case .pending: return model.isDraftEmpty ? "直达渠道" : "开始填写"
+        case .pending:
+            if model.selectedPlatforms == [.wechatMoments] { return "准备朋友圈素材" }
+            return model.isDraftEmpty ? "直达渠道" : "开始填写"
         case .preparing: return "正在填写 · \(model.currentPlatform?.title ?? "所选渠道")"
         case .needLogin: return "我已登录，继续"
-        case .awaitingConfirm: return "去手工发布"
-        default: return "去查看"
+        case .awaitingConfirm:
+            return model.taskPlatforms == [.wechatMoments] ? "完成" : "去手工发布"
+        default: return model.taskPlatforms == [.wechatMoments] ? "返回编辑" : "去查看"
         }
     }
     var body: some View {
@@ -745,7 +748,7 @@ struct DispatchAction: View {
     private func act() {
         if model.overallPhase == .needLogin { controller.resumeWaitingLogins(); return }
         guard model.overallPhase == .pending else { controller.openTaskDestination(); return }
-        if model.isDraftEmpty { controller.openSelectedChannelEntries(); return }
+        if model.isDraftEmpty && model.selectedPlatforms != [.wechatMoments] { controller.openSelectedChannelEntries(); return }
         guard controller.canDispatch else { model.notice = "请填写正文并至少选择一个渠道；标题和图片可不填"; return }
         controller.dispatch()
     }
@@ -764,7 +767,8 @@ struct DispatchStatus: View {
             let ready = model.taskPlatforms.filter { model.platformPhase[$0] == .awaitingConfirm }.count
             return "\(ready) 个已填好 · \(model.waitingLoginPlatforms.count) 个待登录"
         case .awaitingConfirm:
-            return "\(model.taskPlatforms.count) 个渠道已填好，请确认后手工发布。"
+            if model.taskPlatforms == [.wechatMoments] { return "请在微信朋友圈手动发布" }
+            return "\(model.taskPlatforms.count) 个渠道已准备好，请确认后手工发布。"
         default:
             let attention = model.attentionPlatforms
             let readyCount = model.taskPlatforms.count - attention.count

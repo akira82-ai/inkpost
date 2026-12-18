@@ -13,6 +13,7 @@ public enum PlatformID: String, Codable, CaseIterable, Identifiable, Sendable {
     case bilibili
     case x
     case bonjour
+    case wechatMoments = "wechat-moments"
     case wechatSticker = "wechat-sticker"
 
     public var id: String { rawValue }
@@ -28,6 +29,7 @@ public enum PlatformID: String, Codable, CaseIterable, Identifiable, Sendable {
         case .bilibili: return "B站动态"
         case .x: return "X"
         case .bonjour: return "Bonjour"
+        case .wechatMoments: return "微信朋友圈"
         case .wechatSticker: return "微信公众号贴图"
         }
     }
@@ -35,6 +37,7 @@ public enum PlatformID: String, Codable, CaseIterable, Identifiable, Sendable {
     /// Compatibility accessors backed by registered channel capabilities.
     public var isAvailable: Bool { ChannelRegistry.standard.adapter(for: self) != nil }
     public var isArticle: Bool { ChannelRegistry.standard.adapter(for: self)?.capabilities.isArticle == true }
+    public var usesBrowser: Bool { !(ChannelRegistry.standard.adapter(for: self) is any LocalHandoffChannelAdapter) }
     public var entryURL: String? { ChannelRegistry.standard.adapter(for: self)?.capabilities.entryURL }
 
 }

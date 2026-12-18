@@ -21,6 +21,25 @@ struct DispatchControllerTests {
         #expect(controller.state.overallPhase != .preparing, "Dispatch timed out")
     }
 
+    @Test func momentsWaitsForWebLoginAndPreservesOriginalText() async throws {
+        let service = FakeDispatchService()
+        service.statuses[.x] = "needLogin"
+        let controller = makeController(service)
+        controller.state.selectedPlatforms = [.wechatMoments, .x]
+        controller.state.markdown = "  正文\n第二段\n"
+        controller.dispatch()
+        try await waitForDispatch(controller)
+        #expect(service.platforms == [.x])
+        #expect(controller.state.platformPhase[.wechatMoments] == .pending)
+
+        service.statuses[.x] = "draftReady"
+        controller.resumeWaitingLogins()
+        try await waitForDispatch(controller)
+        #expect(service.platforms == [.x, .x, .wechatMoments])
+        #expect(service.requests.last?.originalBody == "  正文\n第二段\n")
+        #expect(controller.state.platformPhase[.wechatMoments] == .awaitingConfirm)
+    }
+
     @Test func retryOnlyFailedChannelUsesOriginalSnapshotAndPreventsDoubleClick() async throws {
         let service = FakeDispatchService()
         service.statuses[.x] = "failed"

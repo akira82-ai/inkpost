@@ -92,6 +92,16 @@ struct CompactView: View {
                 ComposerFields(model: model, bodyFocusRequest: presentation.bodyFocusRequest,
                                onImages: controller.pasteImage, onFiles: controller.addAssets, controller: controller,
                                mainWindow: mainWindow)
+                if let message = model.platformMessages[.wechatMoments] {
+                    HStack(spacing: 6) {
+                        Text(message).fixedSize(horizontal: false, vertical: true)
+                        if !controller.revealMomentsImages().isEmpty {
+                            Button("查看图片") {
+                                NSWorkspace.shared.activateFileViewerSelecting(controller.revealMomentsImages())
+                            }
+                        }
+                    }.font(.system(size: 11)).padding(8)
+                }
                 if let message = model.navigationMessage {
                     HStack(spacing: 6) {
                         Text(message).fixedSize(horizontal: false, vertical: true)
